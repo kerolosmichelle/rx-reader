@@ -5,13 +5,18 @@ const MAX_SIDE = 1600;
 const JPEG_QUALITY = 0.85;
 const SLOW_HINT_AFTER_S = 20;
 
-// نفس حدود الفحص اللي في الباك اند (القسم 3). نقطة بداية تتظبط على مجموعة الاختبار.
+// حدود بوابة الوضوء. لازم تتزامن مع الباك اند (app/core/image.py) وإلا الواجهة
+// هتقول للمستخدم حاجة والخدمة تعمل حاجة تانية. المعايرة (2026-12-13):
+// ink_contrast >= 45، ink_ratio >= 0.004، paper_luma 100-246، clipped <= 0.24،
+// blur >= 80. الانعكاس (glare) بقى تحذير مش رفض.
 const QUALITY = {
-  blurMin: 90,
-  brightnessMin: 60,
-  brightnessMax: 210,
-  glareMax: 0.04,
-  contrastMin: 40,
+  blurMin: 80,
+  inkContrastMin: 45,
+  inkRatioMin: 0.004,
+  paperLumaMin: 100,
+  paperLumaMax: 246,
+  clippedMax: 0.24,
+  glareWarnRatio: 0.04,
 };
 
 const FIELDS = ["name", "strength", "form", "dose", "frequency", "duration"];
@@ -39,7 +44,11 @@ const QUALITY_LABELS = {
   too_dark: "الإضاءة ضعيفة",
   too_bright: "الإضاءة قوية أوي",
   glare: "فيه انعكاس على الورق",
-  low_contrast: "التباين ضعيف بين الحبر والورق",
+  low_contrast: "تباين الحبر مع الورق ضعيف",
+  ink_flat: "تباين الحبر مع الورق ضعيف",
+  ink_sparse: "الحبر قليل أوي في الصفحة، اتأكد إنها صفحة روشتة",
+  clipped: "فيه أجزاء محروقة (أبيض أو أسود زيادة)",
+  paper_luma: "لون الورق نفسه بعيد عن المدى المقبول",
 };
 
 const state = {
@@ -182,64 +191,117 @@ function laplacianVariance({ gray, width, height }) {
   return sumSquares / count - mean * mean;
 }
 
-function percentiles(gray, low = 0.05, high = 0.95) {
+function histogramOf(gray) {
   const histogram = new Uint32Array(256);
   for (let i = 0; i < gray.length; i += 1) {
     histogram[Math.max(0, Math.min(255, Math.round(gray[i])))] += 1;
   }
-  const total = gray.length;
-  const pick = (fraction) => {
-    let running = 0;
-    for (let value = 0; value < 256; value += 1) {
-      running += histogram[value];
-      if (running >= total * fraction) return value;
+  return histogram;
+}
+
+/* عتبة أوتسو: بتفصل الحبر عن الورق من هيستوجرام الصورة نفسها، فالتباين
+   بيتقاس على الحبر مش على الورق (زي الباك اند). */
+function otsuThreshold(histogram, total) {
+  let sumAll = 0;
+  for (let value = 0; value < 256; value += 1) sumAll += value * histogram[value];
+  let sumBackground = 0;
+  let weightBackground = 0;
+  let best = 0;
+  let bestVariance = -1;
+  for (let value = 0; value < 256; value += 1) {
+    weightBackground += histogram[value];
+    if (!weightBackground) continue;
+    const weightForeground = total - weightBackground;
+    if (!weightForeground) break;
+    sumBackground += value * histogram[value];
+    const meanBackground = sumBackground / weightBackground;
+    const meanForeground = (sumAll - sumBackground) / weightForeground;
+    const between = weightBackground * weightForeground * (meanBackground - meanForeground) ** 2;
+    if (between > bestVariance) {
+      bestVariance = between;
+      best = value;
     }
-    return 255;
-  };
-  return { p5: pick(low), p95: pick(high) };
+  }
+  return best;
 }
 
 function qualityCheck(canvas) {
   const small = grayscale(canvas);
   const blur = laplacianVariance(small);
-  let sum = 0;
-  let glare = 0;
-  for (let i = 0; i < small.gray.length; i += 1) {
-    sum += small.gray[i];
-    if (small.gray[i] >= 250) glare += 1;
-  }
-  const brightness = sum / small.gray.length;
-  const glareRatio = glare / small.gray.length;
-  const { p5, p95 } = percentiles(small.gray);
-  const contrast = p95 - p5;
+  const histogram = histogramOf(small.gray);
+  const total = small.gray.length;
+  const threshold = otsuThreshold(histogram, total);
 
+  let inkCount = 0;
+  let inkSum = 0;
+  let paperCount = 0;
+  let paperSum = 0;
+  for (let value = 0; value < 256; value += 1) {
+    const count = histogram[value];
+    if (!count) continue;
+    if (value < threshold) {
+      inkCount += count;
+      inkSum += value * count;
+    } else {
+      paperCount += count;
+      paperSum += value * count;
+    }
+  }
+
+  const paperLuma = paperCount ? paperSum / paperCount : 0;
+  const inkLuma = inkCount ? inkSum / inkCount : 0;
+  const inkRatio = inkCount / total;
+  const inkContrast = paperLuma - inkLuma;
+  let blown = 0;
+  for (let value = 250; value < 256; value += 1) blown += histogram[value];
+  let crushed = 0;
+  for (let value = 0; value <= 5; value += 1) crushed += histogram[value];
+  const glare = blown / total;
+  const clipped = (blown + crushed) / total;
+
+  const blocking = [];
   const warnings = [];
-  if (blur < QUALITY.blurMin) warnings.push({ code: "blurry", message: "الصورة مش واضحة، صوّر تاني في نور أحسن" });
-  if (brightness < QUALITY.brightnessMin) warnings.push({ code: "too_dark", message: "الإضاءة ضعيفة" });
-  if (brightness > QUALITY.brightnessMax) warnings.push({ code: "too_bright", message: "الإضاءة قوية أوي" });
-  if (glareRatio > QUALITY.glareMax) warnings.push({ code: "glare", message: "فيه انعكاس على الورق" });
-  if (contrast < QUALITY.contrastMin) warnings.push({ code: "low_contrast", message: "تباين ضعيف" });
+  if (blur < QUALITY.blurMin) blocking.push({ code: "blurry" });
+  if (paperLuma < QUALITY.paperLumaMin) blocking.push({ code: "too_dark" });
+  else if (paperLuma > QUALITY.paperLumaMax) blocking.push({ code: "too_bright" });
+  if (inkRatio < QUALITY.inkRatioMin) blocking.push({ code: "ink_sparse" });
+  if (inkContrast < QUALITY.inkContrastMin) blocking.push({ code: "ink_flat" });
+  if (clipped > QUALITY.clippedMax) blocking.push({ code: "clipped" });
+  // الانعكاس تحذير بس: مش بيمنع القراءة
+  if (glare > QUALITY.glareWarnRatio) warnings.push({ code: "glare" });
 
   return {
-    passed: warnings.length === 0,
+    passed: blocking.length === 0,
+    blocking,
     warnings,
     metrics: {
       blur_variance: Math.round(blur),
-      brightness: Math.round(brightness),
-      glare_ratio: Number(glareRatio.toFixed(4)),
-      contrast: Math.round(contrast),
+      paper_luma: Math.round(paperLuma),
+      ink_luma: Math.round(inkLuma),
+      ink_ratio: Number(inkRatio.toFixed(4)),
+      ink_contrast: Math.round(inkContrast),
+      clipped: Number(clipped.toFixed(4)),
+      glare_ratio: Number(glare.toFixed(4)),
     },
   };
 }
 
+function qualityReasonList(items) {
+  return items
+    .map((item) => `<li>${escapeHtml(QUALITY_LABELS[item.code] || item.code)}</li>`)
+    .join("");
+}
+
 function describeQualityMetrics(metrics) {
   if (!metrics) return "";
-  return [
-    `الحدّة ${ltr(metrics.blur_variance)}`,
-    `السطوع ${ltr(metrics.brightness)}`,
-    `التباين ${ltr(metrics.contrast)}`,
-    `الانعكاس ${ltr(Number(metrics.glare_ratio).toFixed(2))}`,
-  ].join(" · ");
+  const parts = [];
+  if (metrics.ink_contrast !== undefined) parts.push(`تباين الحبر ${ltr(metrics.ink_contrast)}`);
+  if (metrics.ink_ratio !== undefined) parts.push(`نسبة الحبر ${ltr(metrics.ink_ratio)}`);
+  if (metrics.paper_luma !== undefined) parts.push(`لون الورق ${ltr(metrics.paper_luma)}`);
+  if (metrics.blur_variance !== undefined) parts.push(`الحدّة ${ltr(metrics.blur_variance)}`);
+  if (metrics.clipped !== undefined) parts.push(`أجزاء محروقة ${ltr(metrics.clipped)}`);
+  if (metrics.glare_ratio !== undefined) parts.push(`الانعكاس ${ltr(Number(metrics.glare_ratio).toFixed(2))}`);
+  return parts.join(" · ");
 }
 
 /* ---------- الرفع والقراءة ---------- */
@@ -281,10 +343,19 @@ async function onFile(file) {
 
     const quality = qualityCheck(canvas);
     state.quality = quality;
+
+    // الرفض (blocking) بس هو اللي بيفتح كارت «الصورة مش واضحة». التحذيرات
+    // (زي الانعكاس) بتتعرض كملاحظة والمستخدم بيكمّل عادي.
+    const note = $("quality-note");
+    if (quality.warnings.length) {
+      note.innerHTML = `تحذير (مش مانع): ${quality.warnings.map((item) => escapeHtml(QUALITY_LABELS[item.code] || item.code)).join("، ")}.`;
+      note.hidden = false;
+    } else {
+      note.hidden = true;
+    }
+
     if (!quality.passed) {
-      $("quality-reasons").innerHTML = quality.warnings
-        .map((warning) => `<li>${escapeHtml(QUALITY_LABELS[warning.code] || warning.message)}</li>`)
-        .join("");
+      $("quality-reasons").innerHTML = qualityReasonList(quality.blocking);
       $("quality-metrics").innerHTML = describeQualityMetrics(quality.metrics);
       show("step-quality", true);
     } else {

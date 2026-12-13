@@ -102,6 +102,13 @@ def strength_from_name(name: str) -> str:
     return text if parse_strength(text).value is not None else ""
 
 
+_ARABIC_LETTER = re.compile(r"[\u0600-\u06FF]")
+
+
+def _is_arabic(text: str) -> bool:
+    return bool(_ARABIC_LETTER.search(text or ""))
+
+
 def _unit_family(unit: str) -> str:
     unit = (unit or "").strip().lower()
     return "g" if unit in {"g", "gm"} else unit
@@ -123,7 +130,7 @@ def effective_strength(product: Product | None) -> str:
     return (product.strength or "").strip() or (product.strength_from_name or "").strip()
 
 
-_NAME_TOKEN = re.compile(r"[a-z0-9]+")
+_NAME_TOKEN = re.compile(r"[a-z0-9\u0600-\u06FF]+")
 _DOSE_TOKEN_SET = {word.lower() for word in DOSE_WORDS}
 
 
@@ -146,7 +153,8 @@ def name_detail_mismatch(read_name: str, product: Product | None) -> list[str]:
     if product is None:
         return []
     read = _name_tokens(read_name)
-    known = _name_tokens(product.name)
+    # الاسم العربي للمنتج جزء من هويته: روشتة عربية لازم تتقارن باسمه العربي
+    known = _name_tokens(product.name) | _name_tokens(product.name_ar)
     known_numbers = {token for token in known if token.isdigit()}
     for text in (product.strength, product.strength_from_name):
         parsed = parse_strength(text or "")
@@ -169,6 +177,9 @@ class Product:
     ingredients: str | None
     # تركيز مدفون في اسم المنتج (KETOFAN 200 SR → 200 mg). فاضي لو مش مقروء.
     strength_from_name: str = ""
+    # الاسم العربي (name_ar) ومفتاحه المطبع: روشتات كتير بتتكتب بالعربي
+    name_ar: str = ""
+    arabic_key: str = ""
 
     def as_dict(self) -> dict:
         return {
@@ -232,6 +243,8 @@ class MedicineDB:
             raise FileNotFoundError(missing_database_message(self.path))
         self.products: list[Product] = []
         self.by_key: dict[str, list[Product]] = {}
+        # فهرس الاسم العربي: نفس المفتاح المطبع، عشان «أوجمينتين» توصل Augmentin
+        self.by_arabic_key: dict[str, list[Product]] = {}
         self._load()
 
     def product_by_id(self, product_id: int) -> Product | None:
@@ -268,6 +281,7 @@ class MedicineDB:
             col_form = pick("form_code")
             col_form_raw = pick("form_name", "form_raw")
             col_ingredients = pick("ingredients", "has_composition")
+            col_name_ar = pick("name_ar")
             if not (col_id and col_name):
                 raise sqlite3.OperationalError("v_rx_products has no id/name columns")
 
@@ -282,6 +296,7 @@ class MedicineDB:
                     ("form_code", col_form),
                     ("form_raw", col_form_raw),
                     ("ingredients", col_ingredients),
+                    ("name_ar", col_name_ar),
                 )
                 if name
             )
@@ -309,9 +324,13 @@ class MedicineDB:
                     else str(record.get("ingredients"))
                 ),
                 strength_from_name=strength_from_name(name_text),
+                name_ar=str(record.get("name_ar") or "").strip(),
+                arabic_key=name_key(str(record.get("name_ar") or "")),
             )
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
+            if product.arabic_key:
+                self.by_arabic_key.setdefault(product.arabic_key, []).append(product)
 
     def ingredients_for(self, product_id: int) -> list[dict]:
         """مكوّنات منتج من الطبقة المجتمعية: الاسم والمجموعة العلاجية.
@@ -381,12 +400,29 @@ class MedicineDB:
 
         for product in self.by_key.get(key, []):
             add(product, EXACT_SCORE, "exact")
+        for product in self.by_arabic_key.get(key, []):
+            # الاسم العربي مطابقة كاملة كمان: نفس القواعد ونفس الحدود
+            add(product, EXACT_SCORE, "exact")
 
         for product in self.products:
             if product.name_key == key:
                 continue
             if is_prefix_family(key, product.name_key):
                 add(product, BRAND_FAMILY_SCORE, "brand_family")
+
+        # fuzzy عربي: نفس الفلترة بس على المفتاح العربي (لو الاسم المقروء عربي)
+        if _is_arabic(key):
+            for product in self.products:
+                other = product.arabic_key
+                if not other or other == key:
+                    continue
+                if abs(len(other) - len(key)) > 3:
+                    continue
+                if other[:1] != key[:1]:
+                    continue
+                score = 1.0 - levenshtein(key, other) / max(len(key), len(other))
+                if score >= FUZZY_MIN:
+                    add(product, min(0.99, score), "fuzzy")
 
         # fuzzy: بنفلتر قبل حساب المسافة عشان القاعدة الكبيرة تفضل سريعة
         for product in self.products:
@@ -455,7 +491,7 @@ class MedicineDB:
         """الاسم مش موجود: أقرب ٣ أسماء بشرط تشابه ≥ 0.70، كاقتراح بس."""
         scored: list[tuple[float, Product]] = []
         for product in self.products:
-            other = product.name_key
+            other = product.arabic_key if _is_arabic(key) else product.name_key
             if not other:
                 continue
             if abs(len(other) - len(key)) > 4:

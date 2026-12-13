@@ -68,6 +68,20 @@ class Settings:
     # providers: قايمة فاضية = كل اللي له مفتاح
     providers: list[str] = field(default_factory=list)
 
+    # حماية الـ API: مفاتيح مقبولة (فاضية = مفيش تحقق، وضع تطوير محلي)
+    api_keys: list[str] = field(default_factory=list)
+    require_api_key_for_read: bool = False
+
+    # حد المعدل: بيرد 429 بدل ما يستهلك حصة الـ providers
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 30
+    rate_limit_burst: int = 10
+
+    # حدود التصحيحات: التصحيح بيتحول لمثال في الـ prompt، فحجمه محدود
+    corrections_max_medicines: int = 40
+    correction_field_max_chars: int = 200
+    corrections_in_prompt: bool = True
+
     # المرحلة التانية: اختيار الاسم من مرشحين القاعدة (قابل للفصل عشان يتقاس)
     db_rerank: bool = True
 
@@ -110,6 +124,14 @@ def load_settings() -> Settings:
         groq_api_key=_str("GROQ_API_KEY"),
         groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
         providers=_csv("PROVIDERS"),
+        api_keys=[key.strip() for key in _str("API_KEYS").split(",") if key.strip()],
+        require_api_key_for_read=_bool("REQUIRE_API_KEY_FOR_READ", False),
+        rate_limit_enabled=_bool("RATE_LIMIT_ENABLED", True),
+        rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 30),
+        rate_limit_burst=_int("RATE_LIMIT_BURST", 10),
+        corrections_max_medicines=_int("CORRECTIONS_MAX_MEDICINES", 40),
+        correction_field_max_chars=_int("CORRECTION_FIELD_MAX_CHARS", 200),
+        corrections_in_prompt=_bool("CORRECTIONS_IN_PROMPT", True),
         db_rerank=_bool("DB_RERANK", True),
         prompt_version=_str("PROMPT_VERSION", "reader_v4"),
         max_examples=_int("MAX_EXAMPLES", 3),

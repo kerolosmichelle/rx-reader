@@ -12,12 +12,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, load_settings
+from app.core.auth import ApiKeys
 from app.core.cache import Cache
 from app.core.examples import ExampleStore
+from app.core.ratelimit import RateLimiter
 from app.core.validate import MedicineDB
 from app.providers import build_providers
 from app.routes import corrections, health, read
@@ -63,12 +65,57 @@ async def lifespan(app: FastAPI):
 
     app.state.store = ExampleStore(settings.examples_dir)
     app.state.cache = Cache(settings.cache_dir, enabled=True)
+    app.state.api_keys = ApiKeys(settings.api_keys)
+    app.state.rate_limiter = RateLimiter(
+        settings.rate_limit_per_minute,
+        settings.rate_limit_burst,
+        settings.rate_limit_enabled,
+    )
+    if not app.state.api_keys.required:
+        logger.warning(
+            "API_KEYS مش متظبط: /api/v1/corrections مفتوح لأي حد يقدر يكتب تصحيح، "
+            "والتصحيح بيتحط في الأمثلة اللي بتوجّه القراءة اللي بعده. "
+            "حط مفتاح في .env قبل أي نشر عام."
+        )
     settings.sessions_dir.mkdir(parents=True, exist_ok=True)
 
     yield
 
 
 app = FastAPI(title="Roshtaty v2", version="0.1.0", lifespan=lifespan)
+
+# المسارات اللي بتستهلك providers أو بتكتب في المكتبة
+GUARDED_PATHS = {"/api/v1/read", "/api/v1/corrections"}
+
+
+def _client_key(request) -> str:
+    client = request.client
+    return (client.host if client else "") or "unknown"
+
+
+@app.middleware("http")
+async def limit_requests(request, call_next):
+    """حد المعدل لكل عميل على المسارات الغالية، قبل أي قراءة للجسم."""
+    if request.url.path in GUARDED_PATHS:
+        limiter = getattr(request.app.state, "rate_limiter", None)
+        if limiter is not None:
+            allowed, retry_after, _remaining = limiter.check(_client_key(request))
+            if not allowed:
+                wait = max(1, int(retry_after + 0.999))
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": str(wait)},
+                    content={
+                        "detail": {
+                            "code": "rate_limited",
+                            "message": (
+                                f"طلبات كتير من الجهاز ده. استنى {wait} ثانية وجرّب تاني."
+                            ),
+                            "retry_after_s": wait,
+                        }
+                    },
+                )
+    return await call_next(request)
 
 app.include_router(read.router)
 app.include_router(corrections.router)

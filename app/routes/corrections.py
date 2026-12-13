@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +19,61 @@ from app.core.examples import (
 )
 
 router = APIRouter(tags=["corrections"])
+
+# حروف تحكم مش مكانها في تصحيح: بتتخزن في الـ JSON وبتتحقن في الـ prompt
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _reject(code: str, message: str) -> None:
+    raise HTTPException(status_code=422, detail={"code": code, "message": message})
+
+
+def _validate_correction(plain: dict[str, Any], settings) -> None:
+    """حدود التصحيح: المكتبة بتغذّي الـ prompt، فالحجم والاسم والتحكم محدودين.
+
+    الحدود هنا مش تجميل: سطر اسمه فاضي بيدخل الـ prompt كسطر عديم المعنى،
+    ورد بآلاف السطور بيستهلك ميزانية كل طلب بعده.
+    """
+    max_rows = max(1, settings.corrections_max_medicines)
+    max_chars = max(20, settings.correction_field_max_chars)
+    medicines = plain.get("medicines") or []
+    if len(medicines) > max_rows:
+        _reject(
+            "too_many_medicines",
+            f"التصحيح فيه {len(medicines)} سطر، والحد {max_rows}. صحّح الصفحة على أجزاء.",
+        )
+    for index, item in enumerate(medicines, start=1):
+        for field in FIELDS:
+            value = item.get(field) or ""
+            if len(value) > max_chars:
+                _reject(
+                    "field_too_long",
+                    f"السطر {index}: خانة {field} أطول من {max_chars} حرف.",
+                )
+            if _CONTROL_CHARS.search(value):
+                _reject(
+                    "invalid_characters",
+                    f"السطر {index}: خانة {field} فيها حروف تحكم مش مسموحة.",
+                )
+        if not (item.get("name") or "").strip():
+            _reject(
+                "empty_name",
+                f"السطر {index} من غير اسم دوا. اكتب الاسم أو شيل السطر.",
+            )
+    unclear = plain.get("unclear") or []
+    if len(unclear) > max_rows * 2:
+        _reject(
+            "too_many_unclear",
+            f"صندوق unclear فيه {len(unclear)} سطر، والحد {max_rows * 2}.",
+        )
+    for text in unclear:
+        if len(text) > max_chars:
+            _reject("field_too_long", f"سطر في unclear أطول من {max_chars} حرف.")
+        if _CONTROL_CHARS.search(text):
+            _reject("invalid_characters", "سطر في unclear فيه حروف تحكم مش مسموحة.")
+    notes = plain.get("notes") or ""
+    if len(notes) > max_chars * 10:
+        _reject("notes_too_long", f"الملاحظات أطول من {max_chars * 10} حرف.")
 
 
 class MedicineIn(BaseModel):
@@ -62,6 +118,9 @@ async def create_correction(request: Request, body: CorrectionIn):
     settings = request.app.state.settings
     store = request.app.state.store
 
+    # الكتابة بتتقفل بالمفتاح لما API_KEYS متظبط: التصحيح بيدخل الـ prompt
+    request.app.state.api_keys.check(request)
+
     session_path = settings.sessions_dir / f"{body.image_id}.json"
     if not session_path.exists():
         raise HTTPException(
@@ -71,6 +130,7 @@ async def create_correction(request: Request, body: CorrectionIn):
     session = json.loads(session_path.read_text(encoding="utf-8"))
 
     corrected_plain = body.corrected_result.as_plain()
+    _validate_correction(corrected_plain, settings)
     try:
         corrected_reading = coerce_reading(corrected_plain)
     except ValueError as exc:
@@ -106,6 +166,8 @@ async def create_correction(request: Request, body: CorrectionIn):
     record = {
         "id": example_id,
         "created_at": now_iso(),
+        "origin": "api",
+        "authenticated": bool(request.app.state.api_keys.required),
         "image_sha256": (session.get("image") or {}).get("sha256", ""),
         "image_path": image_path,
         "consent": body.consent,

@@ -30,6 +30,9 @@ AUTO_ACCEPT = 0.92
 STRENGTH_BONUS = 0.03
 FORM_BONUS = 0.03
 SUGGESTION_MIN = 0.70
+# مطابقة على مستوى المادة الفعالة: أقل من AUTO_ACCEPT دايمًا، لأن اسم مادة
+# مش اسم منتج، فالثقة مالهاش تطلع فوق review بسببها.
+INGREDIENT_MATCH_SCORE = 0.88
 MAX_CANDIDATES = 5
 
 # الوحدات المسموحة لكل شكل دوائي
@@ -101,6 +104,7 @@ class Match:
     product: Product | None = None
     candidates: list[dict] = field(default_factory=list)
     ambiguous: bool = False
+    ingredient: str = ""
 
 
 @dataclass
@@ -134,6 +138,36 @@ def missing_database_message(path: Path) -> str:
     )
 
 
+_INGREDIENT_SPLIT = re.compile(r"[+/&,\u060c]|\band\b", re.IGNORECASE)
+_INGREDIENT_PAREN = re.compile(r"\(([^)]*)\)")
+
+
+def ingredient_components(text: str) -> frozenset[str]:
+    """مكونات المادة الفعالة من نص: «Amoxicillin/Clavulanic acid» -> مكونين.
+
+    الفاصل بين مكونات التركيبة هو / أو + أو & أو «and». القوس بيتعامل كاسم
+    بديل لنفس المادة (Paracetamol(Acetaminophen))، مش كمكوّن تاني.
+    """
+    cleaned = _INGREDIENT_PAREN.sub(" ", text or "")
+    parts = [part for part in _INGREDIENT_SPLIT.split(cleaned) if part and part.strip()]
+    return frozenset(key for key in (name_key(part) for part in parts) if key)
+
+
+def ingredient_aliases(name: str) -> list[frozenset[str]]:
+    """كل الصيغ اللي الاسم ده بيتكتب بيها في الروشتة، لنفس المادة.
+
+    «Paracetamol(Acetaminophen)» بتتكتب «Paracetamol» أو «Acetaminophen»،
+    والتركيبة بتتكتب بمكوناتها.
+    """
+    aliases = [ingredient_components(name)]
+    for match in _INGREDIENT_PAREN.finditer(name or ""):
+        for variant in (name[: match.start()], match.group(1)):
+            components = ingredient_components(variant)
+            if components:
+                aliases.append(components)
+    return [alias for alias in aliases if alias]
+
+
 class MedicineDB:
     """بتقرا الملف اللي المشروع بيملكه (MEDS_DB_PATH) وبتفتحه للقراءة بس."""
 
@@ -143,6 +177,8 @@ class MedicineDB:
             raise FileNotFoundError(missing_database_message(self.path))
         self.products: list[Product] = []
         self.by_key: dict[str, list[Product]] = {}
+        self._ingredient_index: dict[frozenset[str], tuple[int, str]] | None = None
+        self._by_ingredient: dict[int, list[Product]] | None = None
         self._load()
 
     def product_by_id(self, product_id: int) -> Product | None:
@@ -266,6 +302,18 @@ class MedicineDB:
             return False
         return field_key(written) == field_key(product.strength)
 
+    def _strength_text_matches(self, written: str, product: Product) -> bool:
+        """التركيز المكتوب = تركيز المنتج، مع اختلاف المسافات/الحالة بس.
+
+        القاعدة بتكتب «500MG» والروشتة بتكتب «500 mg»؛ ده نفس الرقم ونفس
+        الوحدة، مش تخمين. أي اختلاف في الرقم أو الوحدة = مش مطابق.
+        """
+        if not written.strip() or not product.strength.strip():
+            return False
+        left = field_key(written).replace(" ", "")
+        right = field_key(product.strength).replace(" ", "")
+        return bool(left) and left == right
+
     def _form_matches(self, written: str, product: Product) -> bool:
         code = normalize_form(written)
         return bool(code) and code == product.form_code
@@ -311,6 +359,9 @@ class MedicineDB:
                 add(product, min(0.99, score), "fuzzy")
 
         if not scored:
+            ingredient = self.ingredient_match(name, strength, form)
+            if ingredient is not None:
+                return ingredient
             return self._suggestions(key)
 
         # الطبقة المجتمعية أولا عند التعادل، لأنها اللي فيها التركيب
@@ -358,6 +409,86 @@ class MedicineDB:
             product=best_product,
             candidates=candidates,
             ambiguous=ambiguous,
+        )
+
+    def _load_ingredients(self) -> None:
+        """فهرس المادة الفعالة: أسماء/تركيبات -> id، وid -> منتجات.
+
+        الطبقة المجتمعية بس هي اللي فيها تركيب (3,067 صف)، وكل صف فيها مادة
+        واحدة (تركيبة زي Amoxicillin+Clavulanic Acid صف واحد).
+        """
+        if self._ingredient_index is not None:
+            return
+        index: dict[frozenset[str], tuple[int, str]] = {}
+        by_ingredient: dict[int, list[Product]] = {}
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        try:
+            for ingredient_id, name in connection.execute("SELECT id, name FROM rx_ingredients"):
+                for alias in ingredient_aliases(str(name)):
+                    index.setdefault(alias, (int(ingredient_id), str(name)))
+            by_id = {product.product_id: product for product in self.products if product.tier == "community"}
+            rows = connection.execute("SELECT medicine_id, ingredient_id FROM rx_medicine_ingredients")
+            for medicine_id, ingredient_id in rows:
+                product = by_id.get(int(medicine_id))
+                if product is not None:
+                    by_ingredient.setdefault(int(ingredient_id), []).append(product)
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            connection.close()
+        self._ingredient_index = index
+        self._by_ingredient = by_ingredient
+
+    def ingredient_match(self, name: str, strength: str = "", form: str = "") -> Match | None:
+        """الاسم المكتوب مادة فعالة؟ نرجّع المنتجات اللي فيها المادة دي.
+
+        - منتج واحد بس بنفس التركيز والشكل -> هو المرشح.
+        - أكتر من منتج بنفس التركيز والشكل -> غموض حقيقي، مفيش اختيار.
+        - مفيش تركيز/شكل مكتوب أو مفيش منتج مطابق -> مفيش اختيار برضه.
+        الـauto_accept دايمًا False: ده اسم مادة، مش تأكيد منتج.
+        """
+        components = ingredient_components(name)
+        if not components:
+            return None
+        self._load_ingredients()
+        found = (self._ingredient_index or {}).get(components)
+        if found is None:
+            return None
+        ingredient_id, ingredient_name = found
+        products = (self._by_ingredient or {}).get(ingredient_id, [])
+        if not products:
+            return None
+
+        matching = [
+            product
+            for product in products
+            if self._strength_text_matches(strength, product) and self._form_matches(form, product)
+        ]
+        matching.sort(key=lambda product: (product.name, product.strength))
+        shown = matching or products
+        candidates = [
+            {
+                "name": product.name,
+                "tier": product.tier,
+                "strength": product.strength,
+                "form": product.form_code,
+                "ingredients": product.ingredients,
+                "score": INGREDIENT_MATCH_SCORE,
+                "match": "ingredient",
+            }
+            for product in shown[:MAX_CANDIDATES]
+        ]
+        chosen = matching[0] if len(matching) == 1 else None
+        return Match(
+            kind="ingredient",
+            score=INGREDIENT_MATCH_SCORE,
+            auto_accept=False,
+            needs_review=True,
+            canonical_name=chosen.name if chosen is not None else "",
+            product=chosen,
+            candidates=candidates,
+            ambiguous=len(matching) > 1,
+            ingredient=ingredient_name,
         )
 
     def _suggestions(self, key: str) -> Match:
@@ -491,6 +622,73 @@ def resolve_strength_row(match, written_strength: str, db: MedicineDB):
     return None, "abstained"
 
 
+def _ingredient_validation(match, strength_check: StrengthCheck, form: str) -> dict:
+    """الاسم مادة فعالة: بنرشّح منتج، والحالة review دايمًا.
+
+    ممنوع تطلع in_db: «Paracetamol» مش اسم منتج، فالتأكيد مش بتاعنا. وممنوع
+    نختار منتج لو أكتر من واحد مطابق للتركيز والشكل، أو لو التركيز/الشكل
+    مش مكتوبين.
+    """
+    product = match.product
+    ingredient = match.ingredient or ""
+    if product is not None:
+        note = (
+            f"الاسم مادة فعالة ({ingredient}) مش اسم منتج: "
+            f"المنتج المقترح {product.name} {product.strength}".strip()
+        )
+    elif match.ambiguous:
+        note = (
+            f"الاسم مادة فعالة ({ingredient}): فيه أكتر من منتج بنفس التركيز والشكل "
+            "— مش بنختار، راجع الروشتة"
+        )
+    else:
+        note = (
+            f"الاسم مادة فعالة ({ingredient}): مفيش منتج مطابق للتركيز والشكل "
+            "المكتوبين — راجع الروشتة"
+        )
+    form_check = check_form(form, product)
+    if not form_check.ok:
+        note = f"{note} · الشكل مختلف عن القاعدة"
+    return {
+        "status": "review",
+        "note": note,
+        "match": {
+            "kind": "ingredient",
+            "score": match.score,
+            "canonical_name": match.canonical_name or None,
+            "auto_accept": False,
+        },
+        "product": (
+            {
+                "product_id": product.product_id,
+                "name": product.name,
+                "strength": product.strength,
+                "form": product.form_code,
+                "form_raw": product.form_raw,
+                "tier": product.tier,
+            }
+            if product is not None
+            else None
+        ),
+        "strength_choice": "ingredient" if product is not None else "none",
+        "candidates": match.candidates,
+        "ambiguous": match.ambiguous,
+        "ingredient": ingredient,
+        "strength": {
+            "value": strength_check.value,
+            "unit": strength_check.unit,
+            "ok": strength_check.ok,
+            "note": strength_check.note,
+        },
+        "form": {
+            "written": form_check.written,
+            "db": form_check.db_form,
+            "ok": form_check.ok,
+            "note": form_check.note,
+        },
+    }
+
+
 def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -> dict:
     """حالة التحقق اللي بتتعرض جنب كل اسم في الجدول."""
     strength_check = check_strength_unit(strength, normalize_form(form))
@@ -507,6 +705,8 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
         }
 
     match = db.lookup(row_name, strength, form)
+    if match.kind == "ingredient":
+        return _ingredient_validation(match, strength_check, form)
     strength_row, strength_choice = resolve_strength_row(match, strength, db)
     canonical = match.canonical_name
     strength_note = ""

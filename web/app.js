@@ -372,6 +372,16 @@ function setError(message) {
   node.hidden = !message;
 }
 
+/* شريط الخطوات: ١ ارفع، ٢ اقرا، ٣ راجع */
+function setStep(step) {
+  const items = document.querySelectorAll("#steps li");
+  items.forEach((item) => {
+    const value = Number(item.dataset.step);
+    item.classList.toggle("is-active", value === step);
+    item.classList.toggle("is-done", value < step);
+  });
+}
+
 function resetSteps() {
   ["step-quality", "step-error", "step-result", "step-correct", "step-loading"].forEach((id) => show(id, false));
 }
@@ -400,6 +410,7 @@ async function onFile(file) {
 
     $("preview").src = URL.createObjectURL(blob);
     show("preview-wrap", true);
+    setStep(1);
 
     const qualityCanvas = await decodeForQuality(blob);
     const quality = qualityCheck(qualityCanvas);
@@ -475,6 +486,7 @@ async function runRead(allowLowQuality = false) {
   state.lastAllowLowQuality = allowLowQuality;
 
   resetSteps();
+  setStep(2);
   show("step-loading", true);
   providerRows();
   startTimer();
@@ -508,6 +520,7 @@ async function runRead(allowLowQuality = false) {
     render(body);
     show("step-loading", false);
     show("step-result", true);
+    setStep(3);
   } catch (error) {
     show("step-loading", false);
     if (error && error.name === "AbortError") {
@@ -665,7 +678,8 @@ function badge(validation, confidence) {
   const [cls, text] = map[validation.status] || ["missing", validation.status];
   const confidenceText = confidence === "high" ? "متأكد" : confidence === "low" ? "ثقة منخفضة" : "راجع";
   const confidenceClass = confidence === "high" ? "ok" : confidence === "low" ? "low" : "review";
-  return `<span class="badge ${cls}">${text}</span> <span class="badge ${confidenceClass}">${confidenceText}</span>`;
+  return `<span class="verify-cell"><span class="badge db ${cls}" title="مطابقة الاسم في قاعدة الأدوية">${text}</span>`
+    + `<span class="badge conf ${confidenceClass}" title="ثقة قراءة النص من الصورة">${confidenceText}</span></span>`;
 }
 
 function cell(value) {
@@ -689,6 +703,8 @@ function render(result) {
   if (failed.length) note.push(`${ltr(failed.length)} ${readingsWord(failed.length)} مش ردّت`);
   if (result.cached) note.push("فيه قراءة جاية من الكاش");
   $("provider-note").innerHTML = `${note.join(" · ")}.`;
+
+  renderSummary(result);
 
   const wrap = $("table-wrap");
   if (!result.medicines.length) {
@@ -780,6 +796,49 @@ function render(result) {
     details.innerHTML = `<summary>رد ${escapeHtml(provider)} الخام</summary><pre dir="ltr">${escapeHtml(text)}</pre>`;
     rawBox.appendChild(details);
   });
+}
+
+/* ملخّص النتيجة: تلات حاجات منفصلة — مطابقة القاعدة، ثقة القراءة، واللي مش مقروء.
+   المقصود إن المستخدم يشوف بسرعة إيه اللي القاعدة أكدته، وإن ثقة القراءة حاجة تانية. */
+function renderSummary(result) {
+  const box = $("table-summary");
+  const legend = $("summary-legend");
+  const rows = result.medicines || [];
+  if (!rows.length) {
+    box.hidden = true;
+    legend.hidden = true;
+    return;
+  }
+
+  const dbCount = (status) => rows.filter((row) => (row.validation || {}).status === status).length;
+  const confCount = (value) => rows.filter((row) => row.confidence === value).length;
+
+  const chip = (label, value) => `<li><b>${ltr(value)}</b> ${escapeHtml(label)}</li>`;
+  const group = (kind, title, chips) => {
+    const items = chips.filter((item) => item.value > 0);
+    const body = items.length
+      ? `<ul>${items.map((item) => chip(item.label, item.value)).join("")}</ul>`
+      : '<p class="empty-line">مفيش حاجة هنا.</p>';
+    return `<div class="group ${kind}"><h3>${escapeHtml(title)}</h3>${body}</div>`;
+  };
+
+  box.innerHTML = [
+    group("db", "مطابقة القاعدة", [
+      { label: "موجود في القاعدة", value: dbCount("in_db") },
+      { label: "محتاج مراجعة", value: dbCount("review") },
+      { label: "مش موجود", value: dbCount("not_in_db") },
+    ]),
+    group("read", "ثقة قراءة النص", [
+      { label: "متأكد", value: confCount("high") },
+      { label: "راجع", value: confCount("medium") },
+      { label: "ثقة منخفضة", value: confCount("low") },
+    ]),
+    group("unclear", "مش مقروء", [
+      { label: "سطر أو كلمة محتاجة تأكيد", value: (result.unclear || []).length },
+    ]),
+  ].join("");
+  box.hidden = false;
+  legend.hidden = false;
 }
 
 /* ---------- التصحيح ---------- */
@@ -879,5 +938,49 @@ $("reset-btn").addEventListener("click", () => {
 });
 $("save-correction").addEventListener("click", saveCorrection);
 $("cancel-correction").addEventListener("click", () => show("step-correct", false));
+
+/* ---------- الوضع الليلي ---------- */
+
+const THEME_KEY = "roshtaty-theme";
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === "dark" || theme === "light") {
+    root.dataset.theme = theme;
+  } else {
+    delete root.dataset.theme;
+  }
+  const button = $("theme-toggle");
+  if (button) {
+    const isDark = theme === "dark"
+      || (!theme && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    button.setAttribute("aria-pressed", isDark ? "true" : "false");
+    button.title = isDark ? "الوضع النهاري" : "الوضع الليلي";
+  }
+}
+
+(function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(THEME_KEY);
+  } catch (error) {
+    saved = null;
+  }
+  applyTheme(saved);
+  const button = $("theme-toggle");
+  if (!button) return;
+  button.addEventListener("click", () => {
+    const root = document.documentElement;
+    const current = root.dataset.theme
+      || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const next = current === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (error) {
+      /* التخزين مقفول: الوضع بيتطبق على الصفحة الحالية بس */
+    }
+  });
+})();
 
 loadHealth();

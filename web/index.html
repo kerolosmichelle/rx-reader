@@ -22,6 +22,11 @@
       <h1>روشتي</h1>
       <p class="sub">قارئ روشتات — نقل الكتابة، مش تشخيص</p>
     </div>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" title="الوضع الليلي" aria-label="بدّل الوضع الليلي">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
+      </svg>
+    </button>
   </div>
   <p class="tagline">بيقرا الروشتة وينقلها. مش بيعالج ومش بينصح، واللي مش واضح بيتكتب في صندوق «مش مقروء».</p>
   <div class="chips">
@@ -32,6 +37,14 @@
 </header>
 
 <main>
+  <nav class="steps" id="steps" aria-label="خطوات القراءة">
+    <ol>
+      <li data-step="1" class="is-active"><span class="num"><span>١</span></span><span class="label">ارفع</span></li>
+      <li data-step="2"><span class="num"><span>٢</span></span><span class="label">اقرا</span></li>
+      <li data-step="3"><span class="num"><span>٣</span></span><span class="label">راجع</span></li>
+    </ol>
+  </nav>
+
   <p id="status-banner" class="banner" role="status" aria-live="polite" hidden></p>
 
   <section id="step-upload" class="card">
@@ -92,6 +105,12 @@
     <div class="card">
       <h2>٢. الجدول</h2>
       <p id="provider-note" class="hint"></p>
+      <div id="table-summary" class="summary" hidden></div>
+      <p id="summary-legend" class="legend" hidden>
+        <span><i class="k-db"></i> مطابقة القاعدة</span>
+        <span><i class="k-read"></i> ثقة قراءة النص</span>
+        <span><i class="k-unclear"></i> مش مقروء</span>
+      </p>
       <div id="table-wrap"></div>
       <p id="table-empty-fields" class="hint" hidden></p>
     </div>

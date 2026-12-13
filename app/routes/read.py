@@ -335,7 +335,19 @@ async def read_prescription(
                 note = f"الاسم اتأكد من القاعدة: {decision.chosen} (كان مقروء: {row.name})"
             else:
                 accepted = False
-        if decision is not None and not accepted:
+        closest_note = None
+        if decision is not None and not accepted and decision.closest:
+            # مفيش تأكيد، بس السطر ده اسم دوا: بيدخل بأقرب منتج حقيقي في القاعدة،
+            # والاسم المقروء بيفضل ظاهر، والثقة تبقى low
+            confirmed = validate_medicine(decision.closest, row.strength, row.form, db)
+            rerank_stats["rejected"] += 1
+            rerank_stats["closest"] = rerank_stats.get("closest", 0) + 1
+            validation = confirmed
+            closest_note = (
+                f"أقرب منتج في القاعدة: {decision.closest} — مش تأكيد، راجعه "
+                f"(المرحلة التانية: {decision.reason})"
+            )
+        elif decision is not None and not accepted:
             rerank_stats["rejected"] += 1
             candidates = "، ".join(decision.candidates[:5])
             consensus.unclear.append(
@@ -352,13 +364,32 @@ async def read_prescription(
         match_kind = (validation.get("match") or {}).get("kind")
         # عدد اللي ردّ فعلاً، مش عدد اللي اتبعتلهم الطلب
         row.confidence = confidence_for(row, match_kind, consensus.providers_ok)
+        if closest_note:
+            row.confidence = "low"
         entry = row.as_dict()
         entry["read_name"] = row.name
-        shown = (decision.chosen or row.name) if accepted else row.name
+        if accepted:
+            shown = decision.chosen or row.name
+        elif closest_note:
+            shown = decision.closest or row.name
+        else:
+            shown = row.name
         entry["name"] = display_name(shown, validation)
         entry["validation"] = validation
-        if note:
-            entry["note"] = note
+
+        # التركيز: لو مش مكتوب والمنتج اللي في القاعدة ليه تركيز، بنكمله من القاعدة
+        if not entry["strength"].strip() and validation.get("strength_choice") != "abstained":
+            product_id = ((validation.get("product") or {}) or {}).get("product_id")
+            product = db.product_by_id(product_id) if (db is not None and product_id) else None
+            if product is not None and (product.strength or "").strip():
+                entry["strength"] = product.strength.strip()
+                entry["strength_source"] = "database"
+                note = (note + " · ") if note else ""
+                note = f"{note}التركيز من القاعدة: {product.strength.strip()}"
+
+        notes = [item for item in (note, closest_note) if item]
+        if notes:
+            entry["note"] = " · ".join(notes)
         medicines.append(entry)
 
     image_id = uuid.uuid4().hex

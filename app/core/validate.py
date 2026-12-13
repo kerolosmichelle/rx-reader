@@ -145,6 +145,13 @@ class MedicineDB:
         self.by_key: dict[str, list[Product]] = {}
         self._load()
 
+    def product_by_id(self, product_id: int) -> Product | None:
+        """المنتج بالـ id: بنستخدمه لما نكمّل التركيز من القاعدة."""
+        for product in self.products:
+            if product.product_id == int(product_id):
+                return product
+        return None
+
     def _load(self) -> None:
         """بيقرا v_rx_products من غير ما يفترض أسماء أعمدة واحدة.
 
@@ -428,6 +435,43 @@ def check_form(written: str, product: Product | None) -> FormCheck:
     )
 
 
+def base_name(name: str, strength: str) -> str:
+    """اسم المنتج من غير التركيز اللي في آخره (لما نرفض نختار تركيز)."""
+    text = (name or "").strip()
+    token = (strength or "").strip()
+    if token and text.lower().endswith(token.lower()):
+        trimmed = text[: -len(token)].strip(" -،,")
+        if trimmed:
+            return trimmed
+    return text
+
+
+def resolve_strength_row(match, written_strength: str, db: MedicineDB):
+    """لو المنتج ليه أكتر من تركيز في القاعدة، الرقم المكتوب هو اللي بيختار.
+
+    بيرجّع (product, حالة): matched / only_one / abstained.
+    - only_one: مفيش غير تركيز واحد، مفيش اختيار أصلاً.
+    - abstained: الرقم مش مقروء أو مش مطابق لأي صف → ممنوع نختار بالظنة.
+    """
+    product = getattr(match, "product", None)
+    if product is None:
+        return None, "none"
+    siblings = [item for item in db.products if item.name_key == product.name_key]
+    strengths = {(item.strength or "").strip().lower() for item in siblings if (item.strength or "").strip()}
+    if len(strengths) <= 1:
+        return product, "only_one"
+    parsed = parse_strength(written_strength)
+    if parsed.value is None:
+        return None, "abstained"
+    for item in siblings:
+        candidate = parse_strength(item.strength)
+        if candidate.value is not None and candidate.value == parsed.value and (
+            candidate.unit or ""
+        ) == (parsed.unit or ""):
+            return item, "matched"
+    return None, "abstained"
+
+
 def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -> dict:
     """حالة التحقق اللي بتتعرض جنب كل اسم في الجدول."""
     strength_check = check_strength_unit(strength, normalize_form(form))
@@ -444,7 +488,19 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
         }
 
     match = db.lookup(row_name, strength, form)
-    form_check = check_form(form, match.product)
+    strength_row, strength_choice = resolve_strength_row(match, strength, db)
+    canonical = match.canonical_name
+    strength_note = ""
+    if strength_choice == "matched" and strength_row is not None:
+        canonical = strength_row.name
+        strength_note = f"التركيز اتحدد من الرقم المكتوب: {strength_row.strength}"
+    elif strength_choice == "abstained" and match.product is not None:
+        canonical = base_name(match.product.name, match.product.strength)
+        strength_note = (
+            "فيه أكتر من تركيز للمنتج ده في القاعدة، والرقم مش مقروء كفاية: "
+            "مش بنختار تركيز، راجع الروشتة"
+        )
+    form_check = check_form(form, strength_row or match.product)
 
     if match.kind is None:
         status = "not_in_db"
@@ -456,6 +512,8 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
         status = "review"
         note = "قريب، راجع الاسم"
 
+    if strength_note:
+        note = f"{note} · {strength_note}"
     if match.ambiguous:
         note = f"{note} · فيه أكتر من احتمال"
     if not form_check.ok:
@@ -467,9 +525,21 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
         "match": {
             "kind": match.kind,
             "score": match.score,
-            "canonical_name": match.canonical_name or None,
+            "canonical_name": canonical or None,
             "auto_accept": match.auto_accept,
         },
+        "product": (
+            {
+                "product_id": (strength_row or match.product).product_id,
+                "name": (strength_row or match.product).name,
+                "strength": (strength_row or match.product).strength,
+                "form": (strength_row or match.product).form_code,
+                "tier": (strength_row or match.product).tier,
+            }
+            if match.product is not None
+            else None
+        ),
+        "strength_choice": strength_choice,
         "candidates": match.candidates,
         "ambiguous": match.ambiguous,
         "strength": {
@@ -493,6 +563,7 @@ def display_name(row_name: str, validation: dict) -> str:
     ممنوع نستبدل الاسم المقروء باقتراح من غير ما المستخدم يضغط عليه.
     """
     match = validation.get("match") or {}
-    if validation["status"] == "in_db" and match.get("canonical_name"):
+    if match.get("canonical_name"):
+        # نص القاعدة زي ما هو مخزّن، مش صيغة الخط
         return match["canonical_name"]
     return row_name

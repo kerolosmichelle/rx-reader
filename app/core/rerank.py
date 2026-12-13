@@ -51,10 +51,11 @@ Return ONLY this JSON, nothing before or after it:
 
 @dataclass
 class RerankDecision:
-    """نتيجة سؤال واحد: مقبول ولا مرفوض، وليه."""
+    """نتيجة سؤال واحد: مقبول ولا مرفوض، وليه، وأقرب منتج لو مفيش تأكيد."""
 
     read_name: str
     chosen: str | None = None
+    closest: str | None = None
     provider: str | None = None
     candidates: list[str] = field(default_factory=list)
     reason: str = ""
@@ -105,6 +106,15 @@ def pick(answer_text: str | None, candidates: list[dict]) -> tuple[str | None, s
     return by_key[key], ""
 
 
+def closest_candidate(validation: dict) -> str | None:
+    """أقرب منتج في القاعدة للاسم المقروء (أعلى score)، أو None لو مفيش مرشحين."""
+    candidates = validation.get("candidates") or []
+    if not candidates:
+        return None
+    best = max(candidates, key=lambda item: float(item.get("score") or 0.0))
+    return best.get("name") or None
+
+
 def decide(
     read_name: str,
     strength: str,
@@ -124,6 +134,9 @@ def decide(
     if not candidates:
         decision.reason = "مفيش مرشحين في القاعدة"
         return decision
+
+    # حتى لو المرحلة التانية مااختارتش، الاسم لازم يبقى منتج حقيقي من القاعدة
+    decision.closest = closest_candidate(validation)
 
     chosen, reason = pick(answer_text, candidates)
     if chosen is None:

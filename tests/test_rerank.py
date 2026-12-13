@@ -55,25 +55,30 @@ def test_candidate_found_and_chosen(client):
     assert body["stats"]["rerank"]["rejected"] == 0
 
 
-def test_no_candidate_matches_keeps_the_read_name_and_goes_to_unclear(client):
+def test_no_confirmation_still_lands_on_the_closest_real_product(client):
+    """السطر اسم دوا: لازم يطلع بمنتج حقيقي من القاعدة، مش النص ولا «مش واضح»."""
     response = run_with_rerank(client, '{"medicines":[],"unclear":["none"],"notes":"not the same"}')
     assert response.status_code == 200
     body = response.json()
     row = body["medicines"][0]
-    assert row["name"] == "Panadl"  # زي ما اتقرا، مفيش تبديل
-    unclear = {item["text"]: item for item in body["unclear"]}
-    assert "Panadl: الاسم" in unclear
-    assert "Panadol 500 mg" in unclear["Panadl: الاسم"]["reason"]
-    assert body["stats"]["rerank"]["rejected"] == 1
+    assert row["name"] == "Panadol 500 mg"      # منتج حقيقي من القاعدة
+    assert row["read_name"] == "Panadl"          # اللي اتقرا لسه ظاهر
+    assert "أقرب منتج في القاعدة" in row["note"]  # ومكتوب صريح إنه مش تأكيد
+    assert row["confidence"] == "low"
     assert body["stats"]["rerank"]["accepted"] == 0
+    assert body["stats"]["rerank"]["rejected"] == 1
+    # مفيش «مش مقروء» للاسم: الاسم اتحل لمنتج
+    assert not any(item["text"] == "Panadl: الاسم" for item in body["unclear"])
 
 
-def test_answer_outside_the_candidate_list_is_refused(client):
+def test_answer_outside_the_candidate_list_never_becomes_the_name(client):
     response = run_with_rerank(client, contract("Amoxicillin 500 mg", "invented"))
     assert response.status_code == 200
     body = response.json()
     row = body["medicines"][0]
-    assert row["name"] == "Panadl"
+    # اللي برّه القايمة مرفوض، والاسم بيرجع لأقرب منتج في القاعدة مش للمخترع
+    assert row["name"] != "Amoxicillin 500 mg"
+    assert row["name"] == "Panadol 500 mg"
     assert row["read_name"] == "Panadl"
     assert body["stats"]["rerank"]["accepted"] == 0
     assert body["stats"]["rerank"]["rejected"] == 1
@@ -85,6 +90,7 @@ def test_rerank_can_be_switched_off(client, monkeypatch):
     body = response.json()
     assert body["stats"]["rerank"]["enabled"] is False
     assert body["stats"]["rerank"]["asked"] == 0
+    # من غير المرحلة التانية الاسم بيفضل زي ما اتقرا
     assert body["medicines"][0]["name"] == "Panadl"
 
 

@@ -560,6 +560,7 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
             else None
         ),
         "strength_choice": strength_choice,
+        "strength_written": (strength or "").strip(),
         "candidates": match.candidates,
         "ambiguous": match.ambiguous,
         "strength": {
@@ -591,19 +592,56 @@ def display_line(product: dict, include_strength: bool = True) -> str:
     return " ".join(part for part in parts if part)
 
 
+def _unit_family(unit: str) -> str:
+    """جرام وGM نفس الوحدة، والباقي زي ما هو."""
+    unit = (unit or "").strip().lower()
+    return "g" if unit in {"g", "gm"} else unit
+
+
+def same_strength(written: str, row_strength: str) -> bool:
+    """الرقم المكتوب على الروشتة هو نفسه تركيز صف القاعدة؟
+
+    لو أي واحد منهم مش مقروء كرقم، الإجابة «لأ»: مش بنأكد حاجة مش متأكدين
+    منها. الاستخدام الوحيد هنا للعرض، والقرار بيفضل في `resolve_strength_row`.
+    """
+    written_check = parse_strength(written)
+    row_check = parse_strength(row_strength)
+    if written_check.value is None or row_check.value is None:
+        return False
+    return (
+        written_check.value == row_check.value
+        and _unit_family(written_check.unit) == _unit_family(row_check.unit)
+    )
+
+
 def display_name(row_name: str, validation: dict) -> str:
-    """الاسم اللي بيتعرض: صف القاعدة لو الاسم اتطابق، وإلا الاسم المقروء.
+    """الاسم اللي بيتعرض: صف القاعدة في المطابقة المؤكدة بس، وإلا الاسم المقروء.
+
+    `in_db` معناها إن الاسم موجود بالظبط في القاعدة، فسطر القاعدة هو الأدق.
+    `review` معناها «قريب»: تشابه حروف أو عيلة اسم، مش نفس المنتج بالضرورة.
+    مثال حقيقي: «Amoxicillin/Clavulanic acid» عيلة اسم لـ«Amoxicillin» (مادة
+    واحدة)، و«Marcofe» تشابه 0.875 لـ«Marcofen». في الحالتين بيتعرض الاسم
+    المقروء زي ما هو، وصف القاعدة بيفضل في `candidates` للمراجعة.
+
+    والتركيز من القاعدة بيتكتب في السطر بس لو هو نفسه التركيز المكتوب على
+    الروشتة (أو مفيش تركيز مكتوب). تركيز من القاعدة جنب رقم تاني في نفس
+    السطر تناقض بيقراه اللي بيصرف الدوا كأنه على الروشتة.
 
     ممنوع نستبدل الاسم المقروء باقتراح من غير ما المستخدم يضغط عليه.
     """
     product = validation.get("product") or {}
-    if product.get("name"):
-        return display_line(
-            product,
-            include_strength=validation.get("strength_choice") != "abstained",
+    if product.get("name") and validation.get("status") == "in_db":
+        written = str(validation.get("strength_written") or "")
+        include_strength = (
+            validation.get("strength_choice") != "abstained"
+            and (
+                not written.strip()
+                or same_strength(written, str(product.get("strength") or ""))
+            )
         )
+        return display_line(product, include_strength=include_strength)
     match = validation.get("match") or {}
-    if match.get("canonical_name"):
+    if match.get("canonical_name") and validation.get("status") == "in_db":
         # نص القاعدة زي ما هو مخزّن، مش صيغة الخط
         return match["canonical_name"]
     return row_name

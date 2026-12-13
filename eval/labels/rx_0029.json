@@ -1,0 +1,41 @@
+{
+  "image": "rx_0029.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Paracetamol/Pseudoephedrine",
+        "strength": "500/30 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Zinc",
+        "strength": "20 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Paracetamol",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "قبل النوم"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0029",
+    "style_id": "S029",
+    "latin_font": "IndieFlower",
+    "synthetic": true
+  }
+}

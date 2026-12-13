@@ -1,0 +1,41 @@
+{
+  "image": "rx_0017.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Cetirizine",
+        "strength": "5 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Clarithromycin",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "لمدة ٥ أيام"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0017",
+    "style_id": "S017",
+    "latin_font": "Kalam-Bold",
+    "synthetic": true
+  }
+}

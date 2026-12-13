@@ -258,22 +258,32 @@ def compare(
     )
 
 
-def confidence_for(row: ConsensusRow, match_kind: str | None, providers_total: int) -> str:
-    """الثقة (القسم 6): عدد المتفقين + هل الاسم طابق القاعدة بالظبط ولا fuzzy.
+def confidence_for(row: ConsensusRow, match_kind: str | None, providers_answered: int) -> str:
+    """الثقة (القسم 6): اتفاق القراءات اللي ردّت فعلاً + هل الاسم طابق القاعدة بالظبط.
 
-    high   = 3 متفقة + الاسم exact في القاعدة + كل الخانات المكتوبة متفقة
-    medium = 2 متفقة، أو 3 متفقة والاسم fuzzy أو مش موجود في القاعدة
-    low    = مفيش اتفاق على الاسم، أو خانة أساسية (الاسم أو التركيز) مختلفة
+    المقارنة بعدد اللي ردّ فعلاً، مش برقم ثابت ٣: لو طلبت قراءتين بس واتفقوا
+    على الاسم والتركيز وكان الاسم exact في القاعدة، دي أقوى إشارة متاحة في
+    الإعداد ده، فبتاخد high. لو طلبت ٥ وردّوا ٤ واتفقوا كلهم، برضه high.
+    اللي بيسقط الثقة هو إن حد ردّ واختلف، أو إن حد ما ردّش (بيتقال في providers).
+
+    high   = كل اللي ردّوا (٢ على الأقل) اتفقوا على السطر ده + الاسم exact في
+             القاعدة + كل الخانات المكتوبة متفقة
+    medium = ٢ على الأقل اتفقوا، بس مش كل اللي ردّوا، أو الاسم fuzzy / مش في القاعدة
+    low    = مفيش اتفاق على الاسم، أو خانة أساسية (الاسم أو التركيز) مختلفة،
+             أو قراءة واحدة بس
     """
     agreed_name = row.fields_agreed.get("name", True)
     agreed_strength = row.fields_agreed.get("strength", True)
     if not agreed_name or not agreed_strength:
         return "low"
+    if providers_answered < 2:
+        return "low"
     written_fields = [
         f for f in FIELDS if any(v.strip() for v in row.field_values.get(f, {}).values())
     ]
     all_written_agreed = all(row.fields_agreed.get(f, True) for f in written_fields)
-    if len(row.providers) >= 3 and match_kind == "exact" and all_written_agreed:
+    unanimous = len(row.providers) >= providers_answered
+    if unanimous and match_kind == "exact" and all_written_agreed:
         return "high"
     if len(row.providers) >= 2:
         return "medium"

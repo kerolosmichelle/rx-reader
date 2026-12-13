@@ -1,0 +1,49 @@
+{
+  "image": "rx_0063.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Fexofenadine",
+        "strength": "120 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ambroxol",
+        "strength": "30 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Multivitamin",
+        "strength": "",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "1 g",
+        "form": "Sachet",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "بعد الأكل"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0063",
+    "style_id": "S063",
+    "latin_font": "Caveat-400",
+    "synthetic": true
+  }
+}

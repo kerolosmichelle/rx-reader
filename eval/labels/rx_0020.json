@@ -1,0 +1,49 @@
+{
+  "image": "rx_0020.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Cefixime",
+        "strength": "200 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Loratadine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Bromhexine",
+        "strength": "4 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Paracetamol/Pseudoephedrine",
+        "strength": "500/30 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "مرتين [UNCLEAR]"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0020",
+    "style_id": "S020",
+    "latin_font": "GloriaHallelujah",
+    "synthetic": true
+  }
+}

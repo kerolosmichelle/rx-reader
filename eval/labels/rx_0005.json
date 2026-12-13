@@ -1,0 +1,49 @@
+{
+  "image": "rx_0005.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Azithromycin",
+        "strength": "200 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ibuprofen",
+        "strength": "400 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "مع الإكثار من السوائل"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0005",
+    "style_id": "S005",
+    "latin_font": "Kalam",
+    "synthetic": true
+  }
+}

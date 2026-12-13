@@ -1,0 +1,49 @@
+{
+  "image": "rx_0047.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "5 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ambroxol",
+        "strength": "30 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "لمدة ٥ أيام"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0047",
+    "style_id": "S047",
+    "latin_font": "GloriaHallelujah",
+    "synthetic": true
+  }
+}

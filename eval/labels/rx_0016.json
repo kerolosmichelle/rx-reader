@@ -1,0 +1,57 @@
+{
+  "image": "rx_0016.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Paracetamol",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Pseudoephedrine",
+        "strength": "60 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Desloratadine",
+        "strength": "5 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ibuprofen",
+        "strength": "400 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "كل ٨ ساعات"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0016",
+    "style_id": "S016",
+    "latin_font": "Zeyada",
+    "synthetic": true
+  }
+}

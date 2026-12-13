@@ -266,7 +266,8 @@ async def read_prescription(
             continue
 
         match_kind = (validation.get("match") or {}).get("kind")
-        row.confidence = confidence_for(row, match_kind, len(answers))
+        # عدد اللي ردّ فعلاً، مش عدد اللي اتبعتلهم الطلب
+        row.confidence = confidence_for(row, match_kind, consensus.providers_ok)
         entry = row.as_dict()
         entry["read_name"] = row.name
         entry["name"] = display_name(row.name, validation)

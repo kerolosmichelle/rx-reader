@@ -1,0 +1,49 @@
+{
+  "image": "rx_0045.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Fexofenadine",
+        "strength": "120 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ambroxol",
+        "strength": "15 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin/Clavulanic acid",
+        "strength": "1 g",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "بعد الأكل"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0045",
+    "style_id": "S045",
+    "latin_font": "Kalam",
+    "synthetic": true
+  }
+}

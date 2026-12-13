@@ -1,0 +1,41 @@
+{
+  "image": "rx_0012.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Dextromethorphan",
+        "strength": "15 mg",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cefixime",
+        "strength": "100 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "كل ٨ ساعات"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0012",
+    "style_id": "S012",
+    "latin_font": "GloriaHallelujah",
+    "synthetic": true
+  }
+}

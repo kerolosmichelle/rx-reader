@@ -1,0 +1,41 @@
+{
+  "image": "rx_0018.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Bromhexine",
+        "strength": "4 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ibuprofen",
+        "strength": "400 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Paracetamol",
+        "strength": "120 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "بعد الأكل"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0018",
+    "style_id": "S018",
+    "latin_font": "DawningOfANewDay",
+    "synthetic": true
+  }
+}

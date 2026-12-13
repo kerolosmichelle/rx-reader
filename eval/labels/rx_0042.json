@@ -1,0 +1,51 @@
+{
+  "image": "rx_0042.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Bromhexine",
+        "strength": "8 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Clarithromycin",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cough",
+        "strength": "",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [
+      "[UNCLEAR]"
+    ],
+    "notes": "بعد الأكل"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0042",
+    "style_id": "S042",
+    "latin_font": "GloriaHallelujah",
+    "synthetic": true
+  }
+}

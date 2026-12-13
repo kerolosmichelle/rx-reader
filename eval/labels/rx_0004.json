@@ -1,0 +1,57 @@
+{
+  "image": "rx_0004.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Carbocisteine",
+        "strength": "250 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Phenylephrine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Paracetamol",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cefixime",
+        "strength": "200 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin",
+        "strength": "500 mg",
+        "form": "Caps",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "مرتين يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0004",
+    "style_id": "S004",
+    "latin_font": "PatrickHand",
+    "synthetic": true
+  }
+}

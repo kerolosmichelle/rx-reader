@@ -1,0 +1,57 @@
+{
+  "image": "rx_0052.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Paracetamol",
+        "strength": "1 g",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "5 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Azithromycin",
+        "strength": "200 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Dextromethorphan",
+        "strength": "15 mg",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Carbocisteine",
+        "strength": "375 mg",
+        "form": "Caps",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "قبل النوم"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0052",
+    "style_id": "S052",
+    "latin_font": "GiveYouGlory",
+    "synthetic": true
+  }
+}

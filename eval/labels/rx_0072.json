@@ -1,0 +1,57 @@
+{
+  "image": "rx_0072.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Vitamin C",
+        "strength": "1 g",
+        "form": "Sachet",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Saline",
+        "strength": "0.9%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Xylometazoline",
+        "strength": "0.05%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Carbocisteine",
+        "strength": "250 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "٣ مرات يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0072",
+    "style_id": "S072",
+    "latin_font": "NothingYouCouldDo",
+    "synthetic": true
+  }
+}

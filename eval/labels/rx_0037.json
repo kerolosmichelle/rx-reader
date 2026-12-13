@@ -1,0 +1,57 @@
+{
+  "image": "rx_0037.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Saline",
+        "strength": "0.9%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Oxymetazoline",
+        "strength": "0.05%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Chlorpheniramine",
+        "strength": "4 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Azithromycin",
+        "strength": "200 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Multivitamin",
+        "strength": "",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "عند اللزوم"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0037",
+    "style_id": "S037",
+    "latin_font": "Caveat-600",
+    "synthetic": true
+  }
+}

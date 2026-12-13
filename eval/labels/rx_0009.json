@@ -1,0 +1,41 @@
+{
+  "image": "rx_0009.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Xylometazoline",
+        "strength": "0.05%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Ambroxol",
+        "strength": "15 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Vitamin C",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "٣ مرات يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0009",
+    "style_id": "S009",
+    "latin_font": "Kalam",
+    "synthetic": true
+  }
+}

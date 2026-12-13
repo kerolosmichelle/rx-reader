@@ -37,6 +37,10 @@ def _bool(name: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
+def _csv(name: str) -> list[str]:
+    return [item.strip().lower() for item in _str(name).split(",") if item.strip()]
+
+
 def _path(name: str, default: str) -> Path:
     raw = _str(name) or default
     p = Path(raw)
@@ -53,6 +57,11 @@ class Settings:
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
     cloudflare_vision_model: str = "moondream3.1-9B-A2B"
+    groq_api_key: str = ""
+    groq_model: str = "qwen/qwen3.8-27b"
+
+    # providers: قايمة فاضية = كل اللي له مفتاح
+    providers: list[str] = field(default_factory=list)
 
     # behaviour
     prompt_version: str = "reader_v1"
@@ -90,6 +99,9 @@ def load_settings() -> Settings:
         cloudflare_account_id=_str("CLOUDFLARE_ACCOUNT_ID"),
         cloudflare_api_token=_str("CLOUDFLARE_API_TOKEN"),
         cloudflare_vision_model=_str("CLOUDFLARE_VISION_MODEL", "moondream3.1-9B-A2B"),
+        groq_api_key=_str("GROQ_API_KEY"),
+        groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
+        providers=_csv("PROVIDERS"),
         prompt_version=_str("PROMPT_VERSION", "reader_v1"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),

@@ -1,0 +1,49 @@
+{
+  "image": "rx_0021.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Xylometazoline",
+        "strength": "0.05%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Saline",
+        "strength": "0.9%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cetirizine",
+        "strength": "10 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Cefuroxime",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "٣ مرات يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0021",
+    "style_id": "S021",
+    "latin_font": "Caveat-400",
+    "synthetic": true
+  }
+}

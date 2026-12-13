@@ -132,5 +132,12 @@ def test_confidence_follows_agreement_and_database_match():
     assert confidence_for(row, "fuzzy", 3) == "medium"
     assert confidence_for(row, None, 3) == "medium"
 
+    # قراءتين بس، واتفقوا على الاسم والتركيز، والاسم exact: دي أقوى إشارة
+    # متاحة في الإعداد ده، فالثقة high (المقارنة بعدد اللي ردّ مش برقم ثابت)
     two = compare([answer("a", [AUGMENTIN]), answer("b", [AUGMENTIN])], consensus_min=2)
-    assert confidence_for(two.medicines[0], "exact", 2) == "medium"
+    assert confidence_for(two.medicines[0], "exact", 2) == "high"
+
+    # تلاتة ردّوا، اتنين منهم بس اتفقوا على السطر ده: مش إجماع، فمتوسطة
+    assert confidence_for(two.medicines[0], "exact", 3) == "medium"
+    # قراءة واحدة: low مهما كان الاسم مطابق
+    assert confidence_for(two.medicines[0], "exact", 1) == "low"

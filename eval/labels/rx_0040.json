@@ -1,0 +1,41 @@
+{
+  "image": "rx_0040.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Multivitamin",
+        "strength": "",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin/Clavulanic acid",
+        "strength": "1 g",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Paracetamol",
+        "strength": "1 g",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "لمدة ٥ أيام"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0040",
+    "style_id": "S040",
+    "latin_font": "Kalam-Bold",
+    "synthetic": true
+  }
+}

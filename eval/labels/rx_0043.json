@@ -1,0 +1,49 @@
+{
+  "image": "rx_0043.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Cefuroxime",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Pseudoephedrine",
+        "strength": "60 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Bromhexine",
+        "strength": "8 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Amoxicillin",
+        "strength": "250 mg/5 ml",
+        "form": "Suspension",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "كل ٨ ساعات"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0043",
+    "style_id": "S043",
+    "latin_font": "NanumPen",
+    "synthetic": true
+  }
+}

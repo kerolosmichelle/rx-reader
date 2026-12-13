@@ -1,0 +1,57 @@
+{
+  "image": "rx_0015.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Ambroxol",
+        "strength": "15 mg/5 ml",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Xylometazoline",
+        "strength": "0.1%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Fexofenadine",
+        "strength": "120 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Oxymetazoline",
+        "strength": "0.05%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Carbocisteine",
+        "strength": "375 mg",
+        "form": "Caps",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "عند اللزوم"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0015",
+    "style_id": "S015",
+    "latin_font": "Handlee",
+    "synthetic": true
+  }
+}

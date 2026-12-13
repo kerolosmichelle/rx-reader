@@ -1,0 +1,41 @@
+{
+  "image": "rx_0099.jpg",
+  "group": "hand_easy",
+  "label": {
+    "medicines": [
+      {
+        "name": "Paracetamol/Pseudoephedrine",
+        "strength": "500/30 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Chlorpheniramine",
+        "strength": "4 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Antihistamine",
+        "strength": "",
+        "form": "Syrup",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [],
+    "notes": "مرتين يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0099",
+    "style_id": "S099",
+    "latin_font": "Kalam-Bold",
+    "synthetic": true
+  }
+}

@@ -49,10 +49,35 @@ def load_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def score_one(label: dict, result: dict) -> dict:
+# علامة في ملف الإجابة معناها: فيه سطر في الصفحة متعمّد إنه يبقى مش مقروء،
+# ونصه الحقيقي مش موجود في الأصل. بتتحسب صح لو النظام حط أي حاجة في unclear
+# بدل ما يخترع سطر.
+UNREADABLE = "[UNCLEAR]"
+
+
+def measured_fields(labels: list[dict]) -> set[str]:
+    """الخانات اللي المجموعة دي فيها إجابة فعلية.
+
+    المجموعة الاصطناعية دي مش بتحدد جرعة ولا تكرار ولا مدة لكل دواء (فيها سطر
+    تعليمات واحد للصفحة كلها)، فمقارنة الخانات دي كانت هتتحسب غلط على النظام
+    من غير داعي. الخانات اللي مالهاش إجابة في المجموعة بتتساب بره الحساب
+    وبتتكتب في التقرير إنها مش مقيسة.
+    """
+    fields: set[str] = set()
+    for label in labels:
+        for medicine in label.get("medicines") or []:
+            for field in FIELDS:
+                if (medicine.get(field) or "").strip():
+                    fields.add(field)
+    return fields
+
+
+def score_one(label: dict, result: dict, fields: set[str] | None = None) -> dict:
+    measured = set(FIELDS) if fields is None else set(fields)
     label_medicines = label.get("medicines") or []
     predicted = result.get("medicines") or []
-    label_unclear = label.get("unclear") or []
+    label_unclear = [item for item in (label.get("unclear") or []) if item != UNREADABLE]
+    label_has_unreadable = UNREADABLE in (label.get("unclear") or [])
     predicted_unclear = [item.get("text", "") for item in (result.get("unclear") or [])]
 
     row = {
@@ -61,7 +86,7 @@ def score_one(label: dict, result: dict) -> dict:
         "name_exact": 0,
         "name_resolved": 0,
         "fields": {field: {"correct": 0, "wrong": 0, "missing": 0} for field in FIELDS},
-        "unclear_truth": len(label_unclear),
+        "unclear_truth": len(label_unclear) + (1 if label_has_unreadable else 0),
         "unclear_hit": 0,
         "unclear_predicted": len(predicted_unclear),
         "unclear_false": 0,
@@ -73,7 +98,7 @@ def score_one(label: dict, result: dict) -> dict:
     for index, expected in enumerate(label_medicines):
         guess = predicted[index] if index < len(predicted) else None
         if guess is None:
-            for field in FIELDS:
+            for field in measured:
                 if (expected.get(field) or "").strip():
                     row["fields"][field]["missing"] += 1
             continue
@@ -90,7 +115,7 @@ def score_one(label: dict, result: dict) -> dict:
             row["name_resolved"] += 1
         if row["agreement"] and key_guess != key_expected:
             row["agreement_wrong"] += 1
-        for field in FIELDS:
+        for field in measured:
             expected_value = field_key(expected.get(field, ""))
             guess_value = field_key(guess.get(field, ""))
             if not expected_value and not guess_value:
@@ -106,6 +131,8 @@ def score_one(label: dict, result: dict) -> dict:
     for text in label_unclear:
         if field_key(text) in predicted_keys:
             row["unclear_hit"] += 1
+    if label_has_unreadable and predicted_unclear:
+        row["unclear_hit"] += 1
     row["unclear_false"] = max(0, len(predicted_unclear) - row["unclear_hit"])
     return row
 
@@ -142,7 +169,8 @@ def ratio(numerator: int, denominator: int) -> str:
     return f"{100 * numerator / denominator:.1f}% ({numerator}/{denominator})"
 
 
-def render_table(title: str, total: dict) -> list[str]:
+def render_table(title: str, total: dict, fields: set[str] | None = None) -> list[str]:
+    shown = [field for field in FIELDS if fields is None or field in fields]
     lines = [f"### {title}", ""]
     lines.append(f"- صور: {total['images']}")
     lines.append(f"- أسماء مطابقة بالحرف: {ratio(total['name_exact'], total['label_lines'])}")
@@ -161,7 +189,7 @@ def render_table(title: str, total: dict) -> list[str]:
     lines.append("")
     lines.append("| الخانة | صح | غلط | مش مكتوبة |")
     lines.append("| --- | --- | --- | --- |")
-    for field in FIELDS:
+    for field in shown:
         bucket = total["fields"][field]
         lines.append(
             f"| {field} | {ratio(bucket['correct'], bucket['correct'] + bucket['wrong'])} | "
@@ -174,11 +202,13 @@ def render_table(title: str, total: dict) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--labels", default="eval/labels")
+    parser.add_argument("--images", default="eval/images")
     parser.add_argument("--results", default="eval/results")
     parser.add_argument("--out", default="eval/report.md")
     args = parser.parse_args()
 
     labels_dir = Path(args.labels)
+    images_dir = Path(args.images)
     results_dir = Path(args.results)
     label_files = sorted(labels_dir.glob("*.json"))
 
@@ -210,11 +240,17 @@ def main() -> int:
         print(f"no labels found in {labels_dir}; wrote {args.out} with instructions")
         return 0
 
+    label_docs = [load_json(path) for path in label_files]
+    fields = measured_fields([doc.get("label") or {} for doc in label_docs])
+    unmeasured = [field for field in FIELDS if field not in fields]
+    missing_images = [
+        doc.get("image") for doc in label_docs if not (images_dir / str(doc.get("image"))).exists()
+    ]
+
     by_group: dict[str, list[dict]] = {group: [] for group in GROUPS}
     by_group["unknown"] = []
     missing_results = 0
-    for label_path in label_files:
-        label_doc = load_json(label_path)
+    for label_path, label_doc in zip(label_files, label_docs):
         group = label_doc.get("group") or "unknown"
         by_group.setdefault(group, [])
         result_path = results_dir / label_path.name
@@ -223,10 +259,46 @@ def main() -> int:
             continue
         result_doc = load_json(result_path)
         result = result_doc.get("result", result_doc)
-        by_group[group].append(score_one(label_doc.get("label") or {}, result))
+        by_group[group].append(
+            score_one(label_doc.get("label") or {}, result, fields=fields)
+        )
+
+    # لو كل اللي ردّ في النتايج mock، الأرقام بتقيس التوصيلات مش جودة القراءة.
+    # السطر ده بيتكتب تلقائي عشان محدش يقرا الأرقام دي على إنها دقة النظام.
+    provider_names: set[str] = set()
+    for label_path in label_files:
+        result_path = results_dir / label_path.name
+        if not result_path.exists():
+            continue
+        doc = load_json(result_path)
+        body = doc.get("result", doc)
+        for provider in body.get("providers") or []:
+            provider_names.add(str(provider.get("name") or ""))
+    mock_run = bool(provider_names) and all(
+        name.startswith("mock") for name in provider_names if name
+    )
 
     lines = header
+    if mock_run:
+        lines += [
+            "## ⚠️ تشغيل mock — الأرقام دي مش دقة القراءة",
+            "",
+            "النتايج دي من `python eval/run_eval.py --mode mock`: الـ providers",
+            "الوهمية بترجع نفس القراءة الثابتة لكل صورة. الأرقام بتقيس التوصيلات",
+            "(تحويل الصورة، البارس، الاتفاق، التحقق من القاعدة، الحساب) وبتورّي",
+            "إن المسار شغال على الـ ١٠٠ صورة. **مش** بتقيس قدرة أي موديل على قراءة",
+            "خط. الأرقام الحقيقية بتيجي من `--mode live` بمفتاح حقيقي.",
+            "",
+        ]
     lines.append(f"- ملفات الإجابة: {len(label_files)} · نتايج ناقصة: {missing_results}")
+    lines.append(f"- صور في `{images_dir}`: {len(label_files) - len(missing_images)}")
+    if missing_images:
+        lines.append(f"- ملفات إجابة من غير صورة: {', '.join(str(name) for name in missing_images[:10])}")
+    if unmeasured:
+        lines.append(
+            "- خانات مش مقيسة في المجموعة دي (مالهاش إجابة مرجعية): "
+            + ", ".join(unmeasured)
+        )
     lines.append("")
     everything: list[dict] = []
     for group in list(GROUPS) + (["unknown"] if by_group.get("unknown") else []):
@@ -234,8 +306,8 @@ def main() -> int:
         if not rows:
             continue
         everything.extend(rows)
-        lines += render_table(group, aggregate(rows))
-    lines += render_table("الكل", aggregate(everything))
+        lines += render_table(group, aggregate(rows), fields)
+    lines += render_table("الكل", aggregate(everything), fields)
     Path(args.out).write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {args.out} from {len(label_files)} labels")
     return 0

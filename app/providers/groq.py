@@ -1,0 +1,87 @@
+"""Groq: موديل بياخد صور، متوافق مع OpenAI في شكل الطلب (القسم 4).
+
+المواصفات الأصلية استبعدت Groq على أساس إن مفيهاش موديل بياخد صور. ده كان
+صحيح وقت كتابة المواصفات، وبقى غلط: Groq عندها `qwen/qwen3.8-27b` في الطبقة
+المجانية، بياخد لحد ٣ صور في الطلب الواحد، وحوالي ٣٠ طلب في الدقيقة و١٠٠٠ في
+اليوم. المصدر: https://console.groq.com/docs/vision (اتقرا 2026-12-13).
+
+الـ adapter ده **متجربش على مفتاح حقيقي**: شكل الطلب والرد متطابقين مع توثيقهم
+الحالي، ومفيش ولا استدعاء اتعمل بمفتاح فعلي.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import Any
+
+from app.providers.base import ErrorKind, Provider, ProviderResult
+
+ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+
+# توثيقهم: أقصى عدد صور في الطلب الواحد ٣
+MAX_IMAGES_PER_REQUEST = 3
+
+
+class GroqProvider(Provider):
+    name = "groq"
+
+    def __init__(self, api_key: str, model: str, timeout_s: int = 60):
+        super().__init__(timeout_s=timeout_s)
+        self.api_key = api_key.strip()
+        self.model = model
+        self.quota_hits = 0
+
+    def configured(self) -> bool:
+        return bool(self.api_key)
+
+    async def _call(
+        self, image_bytes: bytes, prompt: str, example_images: list[bytes]
+    ) -> ProviderResult:
+        def data_url(chunk: bytes) -> str:
+            return "data:image/jpeg;base64," + base64.b64encode(chunk).decode("ascii")
+
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        # الأمثلة بتتبعت بعدد محدود: الصورة نفسها لازم تلاقي مكان في الـ ٣
+        for example in example_images[: MAX_IMAGES_PER_REQUEST - 1]:
+            content.append({"type": "image_url", "image_url": {"url": data_url(example)}})
+        content.append({"type": "image_url", "image_url": {"url": data_url(image_bytes)}})
+
+        body: dict[str, Any] = {
+            "model": self.model,
+            "temperature": 0,
+            "max_completion_tokens": 1500,
+            "messages": [{"role": "user", "content": content}],
+        }
+        status, payload, error, kind = await self._post(
+            ENDPOINT,
+            body,
+            {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+        )
+        if error:
+            if kind == ErrorKind.QUOTA:
+                self.quota_hits += 1
+            return ProviderResult(
+                self.name, self.model, error=error, error_kind=kind, http_status=status
+            )
+
+        try:
+            text = payload["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            return ProviderResult(
+                self.name,
+                self.model,
+                error="unexpected Groq response shape",
+                error_kind=ErrorKind.SERVICE,
+                http_status=status,
+            )
+        if isinstance(text, list):
+            text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        if not text or not str(text).strip():
+            return ProviderResult(
+                self.name,
+                self.model,
+                error="empty text from Groq",
+                error_kind=ErrorKind.SERVICE,
+                http_status=status,
+            )
+        return ProviderResult(self.name, self.model, raw_text=str(text), http_status=status)

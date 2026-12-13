@@ -1,0 +1,35 @@
+{
+  "image": "rx_0056.jpg",
+  "group": "hand_hard",
+  "label": {
+    "medicines": [
+      {
+        "name": "Azithromycin",
+        "strength": "500 mg",
+        "form": "Tab",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      },
+      {
+        "name": "Saline",
+        "strength": "0.9%",
+        "form": "Nasal Spray",
+        "dose": "",
+        "frequency": "",
+        "duration": ""
+      }
+    ],
+    "unclear": [
+      "[UNCLEAR]"
+    ],
+    "notes": "مرتين يوميا"
+  },
+  "source": {
+    "dataset": "Roshtaty_Dataset",
+    "image_id": "rx_0056",
+    "style_id": "S056",
+    "latin_font": "Handlee",
+    "synthetic": true
+  }
+}

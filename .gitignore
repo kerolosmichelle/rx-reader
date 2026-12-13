@@ -15,11 +15,14 @@ app/data/examples/*.png
 # real prescriptions never enter the repo
 prescriptions/
 *.rx.jpg
+samples/real/
+
+# مجموعة التقييم: الصور اصطناعية (مرسومة بخطوط، مش روشتات حقيقية) وبتترفع
+# عشان القياس يبقى قابل للتكرار على أي جهاز. الصور الحقيقية ممنوعة هنا.
 eval/images/*
-!eval/images/.gitkeep
+!eval/images/*.jpg
 eval/results/*
 !eval/results/.gitkeep
-samples/real/
 
 # python
 __pycache__/

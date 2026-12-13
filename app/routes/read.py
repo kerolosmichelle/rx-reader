@@ -16,7 +16,13 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from app.config import read_prompt
 from app.contract import ContractError, parse_reading
 from app.core.cache import Cache
-from app.core.consensus import ProviderAnswer, UnclearItem, compare, confidence_for
+from app.core.consensus import (
+    NoReadings,
+    ProviderAnswer,
+    UnclearItem,
+    compare,
+    confidence_for,
+)
 from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_examples
 from app.core.image import ImageRejected, prepare_image, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
@@ -50,6 +56,31 @@ def answer_dict(answer: ProviderAnswer, include_raw: bool = False) -> dict:
     if include_raw and answer.reading is not None:
         data["raw"] = answer.reading.raw
     return data
+
+
+def strength_from_validation(validation: dict) -> str:
+    """التركيز اللي بيتكمّل من القاعدة: من صف التحقق نفسه.
+
+    `product_id` مش فريد في القاعدة (٣٠٦٧ id متكرر بين طبقة المجتمع وطبقة
+    الهيئة، و٣٠٢٨ منهم تركيزهم مختلف)، فالبحث بالـ id كان ممكن يرجّع صف
+    تركيزه مختلف. صف التحقق (`validation["product"]`) هو اللي اتحسب من الاسم
+    والرقم المكتوب، فبناخد تركيزه هو.
+    """
+    product = validation.get("product") or {}
+    return str(product.get("strength") or "").strip()
+
+
+def unique_unclear(items: list[UnclearItem]) -> list[UnclearItem]:
+    """صندوق unclear من غير تكرار: نفس النص بنفس السبب مرة واحدة."""
+    seen: set[tuple[str, str]] = set()
+    unique: list[UnclearItem] = []
+    for item in items:
+        key = (item.text, item.reason)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 def _summarise_failure(answers: list[ProviderAnswer]) -> str:
@@ -234,7 +265,12 @@ async def read_prescription(
 
     try:
         consensus = compare(answers, settings.consensus_min, settings.prompt_version)
-    except Exception:
+    except NoReadings:
+        # كل الـ providers فشلت: 502 برسالة مفهومة وسبب كل واحد
+        logger.warning(
+            "all providers failed: %s",
+            [(a.provider, a.error_kind) for a in answers],
+        )
         raise HTTPException(
             status_code=502,
             detail={
@@ -243,6 +279,11 @@ async def read_prescription(
                 "providers": [answer_dict(a) for a in answers],
             },
         ) from None
+    except Exception:
+        # خطأ في الكود نفسه مش في الـ providers: بيتسجل كامل ويتطلع 500،
+        # مش بيتلبس على «كل الـ providers فشلت» ويفضل من غير أثر في اللوج
+        logger.exception("consensus failed unexpectedly")
+        raise
 
     validations: dict[int, dict] = {}
     for index, row in enumerate(consensus.medicines):
@@ -379,13 +420,12 @@ async def read_prescription(
 
         # التركيز: لو مش مكتوب والمنتج اللي في القاعدة ليه تركيز، بنكمله من القاعدة
         if not entry["strength"].strip() and validation.get("strength_choice") != "abstained":
-            product_id = ((validation.get("product") or {}) or {}).get("product_id")
-            product = db.product_by_id(product_id) if (db is not None and product_id) else None
-            if product is not None and (product.strength or "").strip():
-                entry["strength"] = product.strength.strip()
+            filled = strength_from_validation(validation)
+            if filled:
+                entry["strength"] = filled
                 entry["strength_source"] = "database"
                 note = (note + " · ") if note else ""
-                note = f"{note}التركيز من القاعدة: {product.strength.strip()}"
+                note = f"{note}التركيز من القاعدة: {filled}"
 
         notes = [item for item in (note, closest_note) if item]
         if notes:
@@ -411,7 +451,7 @@ async def read_prescription(
             }
             for row in consensus.medicines
         ],
-        "unclear": [item.text for item in consensus.unclear],
+        "unclear": [item.text for item in unique_unclear(consensus.unclear)],
         "notes": " / ".join(
             answer.reading.notes
             for answer in answers
@@ -445,12 +485,13 @@ async def read_prescription(
         if answer.error_kind == "parse" and answer.raw
     }
 
+    unclear_items = unique_unclear(consensus.unclear)
     return {
         "image_id": image_id,
         "prompt_version": settings.prompt_version,
         "cached": from_cache,
         "medicines": medicines,
-        "unclear": [item.as_dict() for item in consensus.unclear],
+        "unclear": [item.as_dict() for item in unclear_items],
         "notes": consensus.notes,
         "providers": [answer_dict(answer) for answer in answers],
         "stats": {

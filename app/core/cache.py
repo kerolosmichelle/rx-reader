@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -31,18 +32,37 @@ class Cache:
     def _path(self, key: str) -> Path:
         return self.directory / f"{key}.json"
 
+    @staticmethod
+    def _read_payload(path: Path) -> dict[str, Any] | None:
+        """Return only a well-formed cache record; discard corrupt files."""
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            stored_at = float(payload["stored_at"])
+            value = payload["value"]
+            if not math.isfinite(stored_at) or not isinstance(value, dict):
+                raise ValueError("invalid cache record")
+            return {"stored_at": stored_at, "value": value}
+        except (json.JSONDecodeError, OSError, KeyError, TypeError, ValueError):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return None
+
     def get(self, key: str) -> dict[str, Any] | None:
         if not self.enabled:
             return None
         path = self._path(key)
         if not path.exists():
             return None
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        payload = self._read_payload(path)
+        if payload is None:
             return None
-        if time.time() - float(payload.get("stored_at", 0)) > self.ttl_seconds:
-            path.unlink(missing_ok=True)
+        if time.time() - payload["stored_at"] > self.ttl_seconds:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
             return None
         return payload.get("value")
 
@@ -60,13 +80,14 @@ class Cache:
         removed = 0
         now = time.time()
         for path in self.directory.glob("*.json"):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                path.unlink(missing_ok=True)
+            payload = self._read_payload(path)
+            if payload is None:
                 removed += 1
                 continue
-            if now - float(payload.get("stored_at", 0)) > self.ttl_seconds:
-                path.unlink(missing_ok=True)
+            if now - payload["stored_at"] > self.ttl_seconds:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
                 removed += 1
         return removed

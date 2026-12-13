@@ -325,6 +325,18 @@ function render(result) {
     unclearList.appendChild(li);
   });
 
+  const feedbackList = $("feedback-list");
+  feedbackList.innerHTML = "";
+  if (!(result.feedback || []).length) {
+    feedbackList.innerHTML = '<li><span class="reason">مفيش حاجة محتاجة مراجعة في القراءة دي.</span></li>';
+  }
+  (result.feedback || []).forEach((item) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<div class="text">${escapeHtml(item.title)}</div>
+      <div class="reason">${escapeHtml(item.detail)}</div>`;
+    feedbackList.appendChild(li);
+  });
+
   const rawBox = $("raw-replies");
   rawBox.innerHTML = "";
   const rawEntries = Object.entries(result.raw_replies || {});

@@ -32,7 +32,8 @@ class OpenRouterProvider(Provider):
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         for example in example_images:
             content.append({"type": "image_url", "image_url": {"url": data_url(example)}})
-        content.append({"type": "image_url", "image_url": {"url": data_url(image_bytes)}})
+        if image_bytes:
+            content.append({"type": "image_url", "image_url": {"url": data_url(image_bytes)}})
         body: dict[str, Any] = {
             "model": self.model,
             "temperature": 0,

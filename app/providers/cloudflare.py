@@ -30,10 +30,9 @@ class CloudflareProvider(Provider):
         self, image_bytes: bytes, prompt: str, example_images: list[bytes]
     ) -> ProviderResult:
         # Workers AI بياخد صورة واحدة لكل طلب، فصور الأمثلة بتتبعت نص بس
-        body: dict[str, Any] = {
-            "prompt": prompt,
-            "image": list(image_bytes),
-        }
+        body: dict[str, Any] = {"prompt": prompt}
+        if image_bytes:
+            body["image"] = list(image_bytes)
         status, payload, error, kind = await self._post(
             ENDPOINT.format(account=self.account_id, model=self.model),
             body,

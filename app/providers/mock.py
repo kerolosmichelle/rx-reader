@@ -91,6 +91,7 @@ class MockProvider(Provider):
         fail: bool = False,
         error_kind: str = ErrorKind.SERVICE,
         latency_ms: int = 0,
+        raw_ask: str | None = None,
     ):
         super().__init__(timeout_s=5)
         self.name = provider_name
@@ -100,6 +101,8 @@ class MockProvider(Provider):
         self._fail = fail
         self._error_kind = error_kind
         self._latency_ms = latency_ms
+        # رد مختلف للسؤال النصي (المرحلة التانية) — للاختبارات
+        self._raw_ask = raw_ask
 
     def configured(self) -> bool:
         return True
@@ -116,6 +119,10 @@ class MockProvider(Provider):
                 error="mock failure",
                 error_kind=self._error_kind,
                 latency_ms=self._latency_ms,
+            )
+        if not image_bytes and self._raw_ask is not None:
+            return ProviderResult(
+                self.name, self.model, raw_text=self._raw_ask, latency_ms=self._latency_ms
             )
         raw = self._raw if self._raw is not None else mock_contract(self.variant, self.name)
         return ProviderResult(self.name, self.model, raw_text=raw, latency_ms=self._latency_ms)

@@ -9,7 +9,8 @@ def test_read_returns_table_with_agreement(post_image):
     body = response.json()
     # الاسم المعروض ممكن يبقى الاسم القياسي من القاعدة، فبنتحقق من اللي القراءات اتفقت عليه
     assert [row["read_name"] for row in body["medicines"]] == ["Augmentin", "Panadol", "Ventolin"]
-    assert body["stats"] == {"providers_ok": 3, "providers_failed": 0}
+    assert body["stats"]["providers_ok"] == 3
+    assert body["stats"]["providers_failed"] == 0
     assert body["unclear"] == []
     assert body["prompt_version"] == "reader_v1"
     augmentin = body["medicines"][0]

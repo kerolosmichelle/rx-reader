@@ -63,6 +63,9 @@ class Settings:
     # providers: قايمة فاضية = كل اللي له مفتاح
     providers: list[str] = field(default_factory=list)
 
+    # المرحلة التانية: اختيار الاسم من مرشحين القاعدة (قابل للفصل عشان يتقاس)
+    db_rerank: bool = True
+
     # behaviour
     prompt_version: str = "reader_v1"
     max_examples: int = 3
@@ -102,6 +105,7 @@ def load_settings() -> Settings:
         groq_api_key=_str("GROQ_API_KEY"),
         groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
         providers=_csv("PROVIDERS"),
+        db_rerank=_bool("DB_RERANK", True),
         prompt_version=_str("PROMPT_VERSION", "reader_v1"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),

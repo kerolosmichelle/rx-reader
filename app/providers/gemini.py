@@ -50,14 +50,15 @@ class GeminiProvider(Provider):
                     }
                 }
             )
-        parts.append(
-            {
-                "inline_data": {
-                    "mime_type": "image/jpeg",
-                    "data": base64.b64encode(image_bytes).decode("ascii"),
+        if image_bytes:
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(image_bytes).decode("ascii"),
+                    }
                 }
-            }
-        )
+            )
         headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
         url = ENDPOINT.format(model=self.model)
         body: dict[str, Any] = {

@@ -2,9 +2,25 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 
+from app.config import BASE_DIR
+
 router = APIRouter(tags=["health"])
+
+
+def database_path_label(path: Path) -> str:
+    """مسار القاعدة للعرض: نسبي لجذر المشروع، أو اسم الملف بس لو برّه.
+
+    `/health` مش محتاج يعلن المسار المطلق على السيرفر (اسم المستخدم، مجلد
+    التشغيل، تخطيط الديسك). اللي محتاج يعرف المسار عنده اللوج عند التشغيل.
+    """
+    try:
+        return str(Path(path).resolve().relative_to(BASE_DIR))
+    except (ValueError, OSError):
+        return Path(path).name
 
 
 @router.get("/api/v1/health")
@@ -22,7 +38,7 @@ async def health(request: Request):
         "prompt_version": settings.prompt_version,
         "providers": providers,
         "database": {
-            "path": str(settings.meds_db_path),
+            "path": database_path_label(settings.meds_db_path),
             "available": db is not None,
             "products": db.size if db is not None else 0,
             "gaps": db.data_gaps() if db is not None else [],

@@ -490,6 +490,28 @@ td.actions { white-space: nowrap; }
 }
 .candidates li { margin-top: 3px; }
 
+/* سطر «راجع الاسم»: حالة متكررة بعد تشديد المطابقة، فبتتعرض كصندوق مراجعة
+   هادي بلون التحذير مش كخطأ أحمر. */
+.review-row td {
+  padding: 0 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.review-row td::before { content: none !important; }
+.review-box {
+  margin-top: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.review-title { font-weight: 700; color: var(--warn); margin-bottom: 4px; }
+.review-line { margin-top: 2px; }
+.review-label { color: var(--muted); }
+.review-why { margin-top: 6px; color: var(--warn); font-size: 12px; }
+.reason-label { color: var(--ink); font-weight: 600; }
+
 /* ---------- القوايم (مش مقروء / مراجعة) ---------- */
 
 .unclear ul, .feedback ul { list-style: none; padding: 0; margin: 8px 0 0; }

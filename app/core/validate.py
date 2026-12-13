@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from bisect import bisect_left
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core.normalize import (
     field_key,
-    form_from_raw,
-    is_prefix_family,
     levenshtein,
     name_key,
     normalize_form,
@@ -146,11 +146,17 @@ class MedicineDB:
         self._load()
 
     def product_by_id(self, product_id: int) -> Product | None:
-        """المنتج بالـ id: بنستخدمه لما نكمّل التركيز من القاعدة."""
-        for product in self.products:
-            if product.product_id == int(product_id):
-                return product
-        return None
+        """المنتج بالـ id: بنستخدمه لما نكمّل التركيز من القاعدة.
+
+        خد بالك: `product_id` مش فريد في القاعدة (٣٠٦٧ id متكرر بين طبقة
+        المجتمع وطبقة الهيئة)، فالدالة بترجّع أول صف زي ما الكود القديم كان
+        بيعمل. اللي عايز صف معيّن يستخدم `siblings` مش الـ id.
+        """
+        return self._by_id.get(int(product_id))
+
+    def siblings(self, product: Product) -> list[Product]:
+        """نفس الاسم بتركيزات/أشكال مختلفة (صفوف القاعدة اللي ليها نفس المفتاح)."""
+        return self.by_key.get(product.name_key, [])
 
     def _load(self) -> None:
         """بيقرا v_rx_products من غير ما يفترض أسماء أعمدة واحدة.
@@ -222,6 +228,75 @@ class MedicineDB:
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
 
+        self._build_indexes()
+
+    def _build_indexes(self) -> None:
+        """فهارس بتمنع مسح الـ 14,770 منتج في كل سطر.
+
+        كل فهرس هنا بيرجّع نفس المرشحين اللي الحلقة القديمة كانت بتوصلهم
+        بالظبط، بس من غير مسح القاعدة كلها. الاختبارات بتقارن النتيجة القديمة
+        بالجديدة على نفس الأسماء، فمفيش تغيير في السلوك.
+        """
+        self._by_id: dict[int, Product] = {}
+        for product in self.products:
+            # أول منتج بالـ id هو اللي بيتاخد زي الأول بالظبط: الـ id مش
+            # فريد بين طبقة المجتمع وطبقة الهيئة، فـ setdefault مش overwrite.
+            self._by_id.setdefault(product.product_id, product)
+        self._by_first_len: dict[tuple[str, int], list[Product]] = {}
+        self._by_len: dict[int, list[Product]] = {}
+        self._char_counts: dict[int, Counter] = {}
+        self._order: dict[int, int] = {}
+        keyed = [(product.name_key, index) for index, product in enumerate(self.products)]
+        keyed = sorted((item for item in keyed if item[0]), key=lambda item: item[0])
+        self._sorted_keys: list[str] = [key for key, _index in keyed]
+        self._sorted_products: list[Product] = [self.products[index] for _key, index in keyed]
+        for index, product in enumerate(self.products):
+            self._order[id(product)] = index
+            key = product.name_key
+            if not key:
+                continue
+            self._by_first_len.setdefault((key[0], len(key)), []).append(product)
+            self._by_len.setdefault(len(key), []).append(product)
+            self._char_counts[id(product)] = Counter(key)
+
+    def _family_members(self, key: str) -> list[Product]:
+        """عيلة الاسم: PANADOL ↔ PANADOL ADVANCE، في الاتجاهين.
+
+        الاتجاه الأول (الاسم المقروء أقصر) بيتلاقى ببحث ثنائي على المفاتيح
+        المرتبة، والتاني (الاسم المقروء أطول) بيتلاقى بالكلمات اللي قبله.
+        """
+        found: list[Product] = []
+        if len(key) >= 4:
+            start = bisect_left(self._sorted_keys, key + " ")
+            stop = bisect_left(self._sorted_keys, key + " \uffff")
+            found.extend(self._sorted_products[start:stop])
+        for position, char in enumerate(key):
+            if char != " ":
+                continue
+            shorter = key[:position]
+            if len(shorter) >= 4:
+                found.extend(self.by_key.get(shorter, []))
+        return found
+
+    def _fuzzy_members(self, key: str) -> list[tuple[Product, float]]:
+        """الأسماء القريبة (≤ 3 حروف فرق، نفس أول حرف، تشابه ≥ FUZZY_MIN)."""
+        found: list[tuple[Product, float]] = []
+        key_counts = Counter(key)
+        for length in range(len(key) - 3, len(key) + 4):
+            for product in self._by_first_len.get((key[0], length), ()):
+                other = product.name_key
+                if not other or other == key:
+                    continue
+                # حد أدنى رخيص قبل حساب المسافة: أقل مسافة ممكنة =
+                # طول الأطول ناقص الحروف المشتركة.
+                longest = max(len(key), len(other))
+                common = sum((key_counts & self._char_counts[id(product)]).values())
+                if longest - common > (1.0 - FUZZY_MIN) * longest:
+                    continue
+                score = 1.0 - levenshtein(key, other) / longest
+                if score >= FUZZY_MIN:
+                    found.append((product, score))
+        return found
     def ingredients_for(self, product_id: int) -> list[dict]:
         """مكوّنات منتج من الطبقة المجتمعية: الاسم والمجموعة العلاجية.
 
@@ -291,24 +366,14 @@ class MedicineDB:
         for product in self.by_key.get(key, []):
             add(product, EXACT_SCORE, "exact")
 
-        for product in self.products:
+        for product in self._family_members(key):
             if product.name_key == key:
                 continue
-            if is_prefix_family(key, product.name_key):
-                add(product, BRAND_FAMILY_SCORE, "brand_family")
+            add(product, BRAND_FAMILY_SCORE, "brand_family")
 
-        # fuzzy: بنفلتر قبل حساب المسافة عشان القاعدة الكبيرة تفضل سريعة
-        for product in self.products:
-            other = product.name_key
-            if not other or other == key:
-                continue
-            if abs(len(other) - len(key)) > 3:
-                continue
-            if other[:1] != key[:1]:
-                continue
-            score = 1.0 - levenshtein(key, other) / max(len(key), len(other))
-            if score >= FUZZY_MIN:
-                add(product, min(0.99, score), "fuzzy")
+        # fuzzy: الفهرسة بتفلتر قبل حساب المسافة، والقاعدة الكبيرة تفضل سريعة
+        for product, score in self._fuzzy_members(key):
+            add(product, min(0.99, score), "fuzzy")
 
         if not scored:
             return self._suggestions(key)
@@ -363,16 +428,24 @@ class MedicineDB:
     def _suggestions(self, key: str) -> Match:
         """الاسم مش موجود: أقرب ٣ أسماء بشرط تشابه ≥ 0.70، كاقتراح بس."""
         scored: list[tuple[float, Product]] = []
-        for product in self.products:
-            other = product.name_key
-            if not other:
-                continue
-            if abs(len(other) - len(key)) > 4:
-                continue
-            score = similarity(key, other)
-            if score >= SUGGESTION_MIN:
-                scored.append((score, product))
-        scored.sort(key=lambda item: -item[0])
+        key_counts = Counter(key)
+        for length in range(len(key) - 4, len(key) + 5):
+            for product in self._by_len.get(length, ()):
+                other = product.name_key
+                if not other:
+                    continue
+                # حد أدنى رخيص قبل حساب المسافة: أقل مسافة ممكنة =
+                # طول الأطول ناقص الحروف المشتركة. لو الحد ده وحده أكبر من
+                # المسموح، الاسم مستحيل يوصل للحد المطلوب.
+                longest = max(len(other), len(key))
+                common = sum((key_counts & self._char_counts[id(product)]).values())
+                if longest - common > 0.30 * longest:
+                    continue
+                score = similarity(key, other)
+                if score >= SUGGESTION_MIN:
+                    scored.append((score, product))
+        # التعادل بيتحسم بترتيب القاعدة زي الأول (ترتيب ثابت ومقروء)
+        scored.sort(key=lambda item: (-item[0], self._order[id(item[1])]))
         seen_keys: set[str] = set()
         candidates = []
         for score, product in scored:
@@ -475,7 +548,7 @@ def resolve_strength_row(match, written_strength: str, db: MedicineDB):
     product = getattr(match, "product", None)
     if product is None:
         return None, "none"
-    siblings = [item for item in db.products if item.name_key == product.name_key]
+    siblings = db.siblings(product)
     strengths = {(item.strength or "").strip().lower() for item in siblings if (item.strength or "").strip()}
     if len(strengths) <= 1:
         return product, "only_one"

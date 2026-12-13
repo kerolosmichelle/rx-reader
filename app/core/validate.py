@@ -86,6 +86,9 @@ _LINE_MARKERS = {
 }
 
 
+_BARE_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
 def strength_from_name(name: str) -> str:
     """التركيز المدفون في اسم المنتج، أو "" لو مش مقروء.
 
@@ -93,13 +96,25 @@ def strength_from_name(name: str) -> str:
     والتركيز مدفون في الاسم: `KETOFAN 200 SR`، `AUGMENTIN 1 GM TAB`. من غير
     الاستخراج ده، أي مقارنة تركيز على الطبقة دي بتتخطى.
     """
-    match = _STRENGTH_IN_NAME.search(name or "")
-    if not match:
-        return ""
-    text = f"{match.group(1)} {match.group(2)}"
-    if match.group(4):
-        text = f"{text}/{match.group(3) or ''}{match.group(4)}"
-    return text if parse_strength(text).value is not None else ""
+    text = name or ""
+    match = _STRENGTH_IN_NAME.search(text)
+    if match:
+        candidate = f"{match.group(1)} {match.group(2)}"
+        if match.group(4):
+            candidate = f"{candidate}/{match.group(3) or ''}{match.group(4)}"
+        if parse_strength(candidate).value is not None:
+            return candidate
+
+    tokens = text.split()
+    for index, token in enumerate(tokens):
+        if not _BARE_NUMBER.fullmatch(token):
+            continue
+        following = tokens[index + 1].lower().strip(".,()") if index + 1 < len(tokens) else ""
+        if following in _LINE_MARKERS or index == len(tokens) - 1:
+            candidate = f"{token} mg"
+            if parse_strength(candidate).value is not None:
+                return candidate
+    return ""
 
 
 def _unit_family(unit: str) -> str:
@@ -612,7 +627,9 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
     strength_note = ""
     if strength_choice == "matched" and strength_row is not None:
         canonical = strength_row.name
-        strength_note = f"التركيز اتحدد من الرقم المكتوب: {strength_row.strength}"
+        matched_strength = effective_strength(strength_row)
+        if matched_strength:
+            strength_note = f"التركيز اتحدد من الرقم المكتوب: {matched_strength}"
     elif strength_choice == "abstained" and match.product is not None:
         canonical = base_name(match.product.name, effective_strength(match.product))
         strength_note = (

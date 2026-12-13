@@ -108,8 +108,11 @@ def test_a_marker_in_the_read_name_blocks_exactness(db):
 
 
 def test_a_number_in_the_read_name_missing_from_the_product_blocks_exactness(db):
-    validation = validate_medicine("Concor Plus 5 mg", "5 mg", "Tab", db)
+    # القاعدة فيها Concor® 5 plus (5 mg) و Concor 10 Plus؛ رقم مش موجود في
+    # المنتج المطابق لازم يمنع التأكيد
+    validation = validate_medicine("Concor Plus 20 mg", "20 mg", "Tab", db)
     assert validation["status"] != "in_db"
+    assert any("20 mg" in reason for reason in validation["downgrades"])
 
 
 # --- 4. الثقة ---
@@ -154,3 +157,32 @@ def test_an_exact_match_is_still_high_confidence(client):
     row = response.json()["medicines"][0]
     assert row["validation"]["status"] == "in_db"
     assert row["confidence"] == "high"
+
+
+# --- 5. التركيز في الاسم من غير وحدة ---
+
+
+def test_strength_without_a_unit_is_read_for_comparison_only():
+    from app.core.validate import strength_from_name
+
+    assert strength_from_name("KETOFAN 200 SR") == "200 mg"
+    assert strength_from_name("PANADOL 500") == "500 mg"
+    assert strength_from_name("AUGMENTIN 1 GM TAB") == "1 GM"
+    # عدد العلب مش تركيز
+    assert strength_from_name("PANADOL EXTRA 24 TAB") == ""
+
+
+def test_a_correct_eda_reading_is_still_confirmed(db):
+    # KETOFAN 200 SR: التركيز مدفون في الاسم من غير وحدة
+    validation = validate_medicine("Ketofan", "200 mg", "", db)
+    assert validation["status"] == "in_db"
+    assert validation["strength_choice"] == "matched"
+
+
+def test_the_strength_note_never_has_an_empty_value(db):
+    panadol = validate_medicine("Panadol", "500 mg", "Tab", db)
+    assert "التركيز اتحدد من الرقم المكتوب: 500 mg" in panadol["note"]
+    for name, strength, form in (("Ketofan", "50 mg", "Supp"), ("Augmentin", "500 mg", "Tab")):
+        note = validate_medicine(name, strength, form, db)["note"]
+        assert not note.rstrip().endswith(":")
+        assert ": ·" not in note

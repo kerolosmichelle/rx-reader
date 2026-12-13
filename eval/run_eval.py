@@ -87,6 +87,7 @@ def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
 
 
 def main() -> int:
+    _configure_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", default=str(BASE_DIR / "eval" / "images"))
     parser.add_argument("--out", default=str(BASE_DIR / "eval" / "results"))
@@ -120,6 +121,14 @@ def main() -> int:
     # TestClient كـ context manager: بيشغّل lifespan اللي بيبني الإعدادات والـ providers والقاعدة
     with TestClient(app) as client:
         return run(client, images, out_dir, args.strict_quality)
+
+
+def _configure_stdio() -> None:
+    """Force UTF-8 so Arabic CLI help and summaries work in Windows consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 if __name__ == "__main__":

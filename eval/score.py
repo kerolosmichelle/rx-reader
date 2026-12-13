@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 FIELDS = ("name", "strength", "form", "dose", "frequency", "duration")
@@ -200,6 +201,7 @@ def render_table(title: str, total: dict, fields: set[str] | None = None) -> lis
 
 
 def main() -> int:
+    _configure_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument("--labels", default="eval/labels")
     parser.add_argument("--images", default="eval/images")
@@ -311,6 +313,14 @@ def main() -> int:
     Path(args.out).write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {args.out} from {len(label_files)} labels")
     return 0
+
+
+def _configure_stdio() -> None:
+    """Force UTF-8 so Arabic evaluation summaries work in Windows consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 if __name__ == "__main__":

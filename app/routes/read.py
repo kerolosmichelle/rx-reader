@@ -288,7 +288,10 @@ async def read_prescription(
 
     image_id = uuid.uuid4().hex
     image_path: str | None = None
-    if save_example and consent in IMAGE_CONSENTS:
+    retain_for_example = consent in IMAGE_CONSENTS and (
+        save_example or not settings.delete_image_after
+    )
+    if retain_for_example:
         # الصورة بتتخزن بس لو synthetic أو بموافقة مكتوبة
         pending_dir = store.directory / "pending"
         pending_dir.mkdir(parents=True, exist_ok=True)

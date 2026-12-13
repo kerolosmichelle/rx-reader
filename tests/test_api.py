@@ -1,5 +1,8 @@
 """المسار الكامل بـ mock provider: من صورة لحد جدول، من غير مفتاح ومن غير شبكة."""
 
+import json
+from pathlib import Path
+
 from tests.conftest import make_blank_image, make_image
 
 
@@ -121,6 +124,48 @@ def test_correction_is_stored_with_a_diff(client):
         assert stats.status_code == 200
         assert stats.json()["count"] == 1
         assert stats.json()["last_corrected_at"]
+
+
+def test_consent_alone_does_not_retain_image_by_default(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    assert json.loads(session_path.read_text(encoding="utf-8"))["image_path"] is None
+
+
+def test_explicit_example_save_overrides_default_image_deletion(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"save_example": "true", "consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    saved_path = json.loads(session_path.read_text(encoding="utf-8"))["image_path"]
+    assert saved_path is not None and Path(saved_path).exists()
+
+
+def test_delete_image_setting_allows_consented_retention(client):
+    with client("agree") as api:
+        api.app.state.settings.delete_image_after = False
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    saved_path = json.loads(session_path.read_text(encoding="utf-8"))["image_path"]
+    assert saved_path is not None and Path(saved_path).exists()
 
 
 def test_correction_for_unknown_image_is_404(client):

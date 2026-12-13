@@ -27,6 +27,7 @@ from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_exam
 from app.core.image import ImageRejected, prepare_image, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
 from app.core.rerank import decide as rerank_decide
+from app.core.feedback import build_feedback
 from app.core.validate import MedicineDB, display_name, validate_medicine
 
 logger = logging.getLogger("roshtaty.read")
@@ -432,6 +433,9 @@ async def read_prescription(
             entry["note"] = " · ".join(notes)
         medicines.append(entry)
 
+    # المراجعة التانية: وجود الاسم وتكرار العلاج — من القاعدة، مش من الإنترنت
+    feedback = build_feedback(medicines, db)
+
     image_id = uuid.uuid4().hex
     image_path: str | None = None
     if save_example and consent in IMAGE_CONSENTS:
@@ -471,6 +475,7 @@ async def read_prescription(
         "providers": [answer_dict(answer, include_raw=settings.store_raw) for answer in answers],
         "model_result": model_result,
         "examples_used": [record.get("id") for record in examples],
+        "feedback": feedback,
     }
     settings.sessions_dir.mkdir(parents=True, exist_ok=True)
     (settings.sessions_dir / f"{image_id}.json").write_text(
@@ -493,6 +498,7 @@ async def read_prescription(
         "medicines": medicines,
         "unclear": [item.as_dict() for item in unclear_items],
         "notes": consensus.notes,
+        "feedback": feedback,
         "providers": [answer_dict(answer) for answer in answers],
         "stats": {
             "providers_ok": consensus.providers_ok,

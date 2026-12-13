@@ -822,7 +822,9 @@ function render(result) {
   const feedbackList = $("feedback-list");
   feedbackList.innerHTML = "";
   if (!(result.feedback || []).length) {
-    feedbackList.innerHTML = '<li><span class="reason">مفيش حاجة محتاجة مراجعة في القراءة دي.</span></li>';
+    // الصندوق ده بيتكلم عن اقتراحات القاعدة، مش عن التحقق. النص لازم يقول
+    // ده صريح عشان ميتقريش كتناقض مع سطر «راجع الاسم» اللي فوقه.
+    feedbackList.innerHTML = '<li><span class="reason">مفيش اقتراحات إضافية من قاعدة الأدوية في القراءة دي.</span></li>';
   }
   (result.feedback || []).forEach((item) => {
     const li = document.createElement("li");

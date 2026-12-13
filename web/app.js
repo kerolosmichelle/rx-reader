@@ -5,32 +5,36 @@ const MAX_SIDE = 1600;
 const JPEG_QUALITY = 0.85;
 const SLOW_HINT_AFTER_S = 20;
 
-// حدود بوابة الوضوء: نسخة من data/quality_gate.json (v2، معايرة 2026-12-13)،
-// ودي القيم اللي البوابة بتقراها وقت التشغيل فعلًا. ملحوظة: القيم الافتراضية
-// المكتوبة جوه app/providers/ocr/quality_gate.py (DEFAULT_THRESHOLDS) أقدم
-// ومختلفة، والـJSON هو المرجع.
+// حدود بوابة الوضوء بتيجي من السيرفر عند التحميل: `data/quality_gate.json` هو
+// المصدر الوحيد، و`/api/v1/health` بيوزّعها. مفيش أي رقم مكتوب هنا، عشان
+// مستحيل الواجهة ترفض صورة السيرفر بيقبلها.
 //
-// المصدر الرسمي هو الملف في الباك اند. أول ما /api/v1/health (أو أي endpoint)
-// يرجّع الحدود دي، الواجهة تقراها منه بدل النسخة الثابتة دي، وساعتها مفيش
-// خطر إن رقم يتغير في مكان واحد. لحد ما ده يحصل: أي تغيير في الحدود لازم
-// يتعمل هنا وفي الـJSON مع بعض، وإلا الواجهة هتقول للمستخدم حاجة والخدمة
-// تعمل حاجة تانية. السيرفر هو المرجع في الآخر برضه: أي 422 بيرجع من
-// /api/v1/read بيتعرض برسايله وأرقامه زي ما هي.
-const QUALITY = {
-  blocking: {
-    inkContrastMin: 45.0,
-    inkRatioMin: 0.004,
-    paperLumaMin: 100.0,
-    paperLumaMax: 246.0,
-    clippedBrightMax: 0.24,
-    blurMin: 80.0,
-  },
-  advisory: {
-    blurSoftMax: 125.0,
-    inkContrastSoftMin: 60.0,
-    glareMax: 0.05,
-  },
-};
+// قبل ما الحدود توصل (السيرفر لسه بيقوم)، البوابة في المتصفح مش بتمنع حاجة:
+// بتبعت الصورة والسيرفر هو اللي يقرر. الرفض الحقيقي بييجي من `/api/v1/read`
+// بكود `low_quality`، والواجهة بتعرض أسبابه وزرار «كمّل على مسؤوليتي».
+let QUALITY = null;
+
+function applyQualityGate(health) {
+  const gate = health && health.quality_gate;
+  if (!gate || !gate.blocking || !gate.advisory) return;
+  const blocking = gate.blocking;
+  const advisory = gate.advisory;
+  QUALITY = {
+    blocking: {
+      inkContrastMin: blocking.ink_contrast_min,
+      inkRatioMin: blocking.ink_ratio_min,
+      paperLumaMin: blocking.paper_luma_min,
+      paperLumaMax: blocking.paper_luma_max,
+      clippedBrightMax: blocking.clipped_bright_max,
+      blurMin: blocking.blur_min,
+    },
+    advisory: {
+      blurSoftMax: advisory.blur_soft_max,
+      inkContrastSoftMin: advisory.ink_contrast_soft_min,
+      glareMax: advisory.glare_max,
+    },
+  };
+}
 
 const FIELDS = ["name", "strength", "form", "dose", "frequency", "duration"];
 const FIELD_LABELS = {
@@ -101,6 +105,7 @@ async function loadHealth() {
     const response = await fetch("/api/v1/health", { headers: { Accept: "application/json" } });
     if (!response.ok) return;
     state.health = await response.json();
+    applyQualityGate(state.health);
     renderBanner(state.health);
   } catch (error) {
     /* الصفحة بتشتغل عادي من غير البانر */
@@ -291,6 +296,10 @@ function measureQuality(canvas) {
 
 /* نفس `evaluate()`: المانع بيرفض، والتحذير بيكمّل. الترتيب والكلام زي الباك اند. */
 function evaluateQuality(metrics) {
+  // مفيش حدود لسه: منمنعش حاجة، والسيرفر بيقرر
+  if (!QUALITY) {
+    return { passed: true, metrics, warnings: [], blocking: [], advisory: [] };
+  }
   const blocking = QUALITY.blocking;
   const advisory = QUALITY.advisory;
   const warnings = [];
@@ -489,6 +498,11 @@ async function runRead(allowLowQuality = false) {
 
     if (!response.ok) {
       show("step-loading", false);
+      const detail = body && body.detail;
+      if (response.status === 422 && detail && detail.code === "low_quality") {
+        showServerQuality(detail);
+        return;
+      }
       showError(describeFailure(response.status, body));
       return;
     }
@@ -536,6 +550,15 @@ function setBusy(busy) {
 }
 
 /* ---------- الأخطاء: كل كود ورسالته ---------- */
+
+/* رفض السيرفر للصورة: نفس كارت «الصورة مش واضحة» باسباب السيرفر وأرقامه،
+   وفيه «كمّل على مسؤوليتي» عشان المستخدم ما يعلقش في طريق مسدود. */
+function showServerQuality(detail) {
+  const warnings = (detail.warnings || []).map((warning) => ({ ...warning, blocking: true }));
+  $("quality-reasons").innerHTML = qualityReasonList(warnings);
+  $("quality-metrics").innerHTML = describeQualityMetrics(detail.metrics);
+  show("step-quality", true);
+}
 
 function describeFailure(status, body) {
   const detail = body && body.detail !== undefined ? body.detail : body;

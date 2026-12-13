@@ -1,13 +1,16 @@
 """تجهيز الصورة وفحص الوضوء (القسم 3 من المواصفات).
 
-الفحص في المتصفح هو الأساس عشان ما ندفعش استدعاء API على صورة وحشة، والباك اند
-بيعمل نفس الفحص كخط دفاع تاني (ومنه بيطلع 422 لو الصورة مرفوضة).
+حدود الفحص مصدرها واحد: `data/quality_gate.json`. الباك اند بيقراه من هنا،
+والواجهة بتاخد نفس الحدود من `/api/v1/health`، فمفيش رقمين مختلفين في مكانين.
+الباك اند هو اللي بيقول الكلمة الأخيرة: أي 422 بيطلع من هنا.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import json
+import pathlib
 from dataclasses import dataclass, field
 
 from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
@@ -15,15 +18,27 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
 
-# حدود الفحص المبدئية (القسم 3): نقطة بداية تتظبط على مجموعة الاختبار
-BLUR_MIN = 90.0
-BRIGHTNESS_MIN = 60.0
-BRIGHTNESS_MAX = 210.0
-GLARE_MAX_RATIO = 0.04
-CONTRAST_MIN = 40.0
+GATE_PATH = pathlib.Path(__file__).resolve().parent.parent.parent / "data" / "quality_gate.json"
 
 _QUALITY_SIDE = 800
 _LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)
+_GATE: dict | None = None
+
+
+def quality_gate() -> dict:
+    """حدود الفحص من الملف الوحيد. بتتقري مرة واحدة في التشغيل."""
+    global _GATE
+    if _GATE is None:
+        if not GATE_PATH.exists():
+            raise RuntimeError(f"ملف حدود الفحص مش موجود: {GATE_PATH}")
+        _GATE = json.loads(GATE_PATH.read_text(encoding="utf-8"))
+    return _GATE
+
+
+def set_quality_gate(gate: dict | None) -> None:
+    """للاختبارات: تثبيت حدود معينة أو الرجوع للملف."""
+    global _GATE
+    _GATE = gate
 
 
 class ImageRejected(ValueError):
@@ -133,6 +148,101 @@ def _percentile(histogram: list[int], fraction: float) -> int:
     return 255
 
 
+def measure_quality(gray: Image.Image) -> dict:
+    """نفس القياس اللي في الواجهة بالحرف.
+
+    الورق = الوسيط العلوي (p80)، الحبر = p1، والتباين = الفرق بينهم، ونسبة
+    الحبر على البكسلات الأغمق من (الورق - 40).
+    """
+    histogram = gray.histogram()
+    total = sum(histogram) or 1
+
+    # offset=128 عشان لابلاسيان فيه قيم سالبة، والحواف تتقري صح
+    edges = gray.filter(ImageFilter.Kernel((3, 3), _LAPLACIAN, scale=1, offset=128))
+    blur = float(ImageStat.Stat(edges).var[0])
+
+    paper = float(_percentile(histogram, 0.80))
+    ink = float(_percentile(histogram, 0.01))
+    ink_cut = max(0, int(paper - 40))
+    ink_pixels = sum(histogram[:ink_cut])
+    clipped_bright = sum(histogram[250:])
+    brightness = float(ImageStat.Stat(gray).mean[0])
+    contrast = float(_percentile(histogram, 0.95) - _percentile(histogram, 0.05))
+
+    return {
+        "blur_variance": round(blur, 2),
+        "paper_luma": round(paper, 2),
+        "ink_luma": round(ink, 2),
+        "ink_contrast": round(paper - ink, 2),
+        "ink_ratio": round(ink_pixels / total, 5),
+        "clipped_bright_ratio": round(clipped_bright / total, 4),
+        "glare_ratio": round(clipped_bright / total, 4),
+        "brightness": round(brightness, 2),
+        "contrast": round(contrast, 2),
+    }
+
+
+def evaluate_quality(metrics: dict, gate: dict | None = None) -> list[dict]:
+    """المانع بيرفض، والتحذير بيكمّل. الرسائل هنا بس، والواجهة بتعرضها زي ما هي."""
+    gate = gate or quality_gate()
+    blocking = gate["blocking"]
+    advisory = gate["advisory"]
+    warnings: list[dict] = []
+
+    def add(code: str, message: str, value: float, is_blocking: bool) -> None:
+        warnings.append(
+            {"code": code, "message": message, "value": value, "blocking": is_blocking}
+        )
+
+    if metrics["ink_ratio"] < blocking["ink_ratio_min"]:
+        add(
+            "no_ink",
+            "مفيش كتابة واضحة في الصورة. قرّب الورقة من الكاميرا وصوّرها تاني.",
+            metrics["ink_ratio"],
+            True,
+        )
+    if metrics["paper_luma"] < blocking["paper_luma_min"]:
+        add("too_dark", "الإضاءة ضعيفة. صوّر في نور أحسن.", metrics["paper_luma"], True)
+    elif (
+        metrics["paper_luma"] > blocking["paper_luma_max"]
+        or metrics["clipped_bright_ratio"] > blocking["clipped_bright_max"]
+    ):
+        add(
+            "too_bright",
+            "الإضاءة قوية أوي والورق محروق. بعّد الإضاءة عن الورق.",
+            metrics["paper_luma"],
+            True,
+        )
+    if metrics["ink_contrast"] < blocking["ink_contrast_min"]:
+        add(
+            "low_contrast",
+            "تباين ضعيف بين الحبر والورق. صوّر في نور أحسن أو من غير فلاش.",
+            metrics["ink_contrast"],
+            True,
+        )
+    if metrics["blur_variance"] < blocking["blur_min"]:
+        add(
+            "blurry",
+            "الصورة مش واضحة، صوّر تاني في نور أحسن وثبّت الإيد.",
+            metrics["blur_variance"],
+            True,
+        )
+
+    if blocking["blur_min"] <= metrics["blur_variance"] < advisory["blur_soft_max"]:
+        add(
+            "soft_focus",
+            "الصورة طرية شوية. لو القراءة طلعت ناقصة جرّب صورة تانية.",
+            metrics["blur_variance"],
+            False,
+        )
+    if blocking["ink_contrast_min"] <= metrics["ink_contrast"] < advisory["ink_contrast_soft_min"]:
+        add("faint_ink", "الكتابة باهتة شوية، راجع النتيجة قبل ما تعتمدها.", metrics["ink_contrast"], False)
+    if metrics["glare_ratio"] > advisory["glare_max"]:
+        add("glare", "فيه انعكاس على الورق، راجع النتيجة قبل ما تعتمدها.", metrics["glare_ratio"], False)
+
+    return warnings
+
+
 def quality_report(data: bytes) -> QualityReport:
     """قرار واحد: «كمّل» أو «صوّر تاني» مع سبب مفهوم للمستخدم."""
     with Image.open(io.BytesIO(data)) as image:
@@ -144,34 +254,8 @@ def quality_report(data: bytes) -> QualityReport:
                 (max(1, int(gray.width * ratio)), max(1, int(gray.height * ratio))),
                 Image.LANCZOS,
             )
+        metrics = measure_quality(gray)
 
-        # offset=128 عشان لابلاسيان فيه قيم سالبة، والحواف تتقري صح
-        edges = gray.filter(ImageFilter.Kernel((3, 3), _LAPLACIAN, scale=1, offset=128))
-        blur = float(ImageStat.Stat(edges).var[0])
-        brightness = float(ImageStat.Stat(gray).mean[0])
-        histogram = gray.histogram()
-        total = sum(histogram) or 1
-        glare = sum(histogram[250:]) / total
-        contrast = float(_percentile(histogram, 0.95) - _percentile(histogram, 0.05))
-
-    metrics = {
-        "blur_variance": round(blur, 2),
-        "brightness": round(brightness, 2),
-        "glare_ratio": round(glare, 4),
-        "contrast": round(contrast, 2),
-    }
-    warnings: list[dict] = []
-    if blur < BLUR_MIN:
-        warnings.append(
-            {"code": "blurry", "message": "الصورة مش واضحة، صوّر تاني في نور أحسن", "value": metrics["blur_variance"]}
-        )
-    if brightness < BRIGHTNESS_MIN:
-        warnings.append({"code": "too_dark", "message": "الإضاءة ضعيفة", "value": metrics["brightness"]})
-    elif brightness > BRIGHTNESS_MAX:
-        warnings.append({"code": "too_bright", "message": "الإضاءة قوية أوي", "value": metrics["brightness"]})
-    if glare > GLARE_MAX_RATIO:
-        warnings.append({"code": "glare", "message": "فيه انعكاس على الورق", "value": metrics["glare_ratio"]})
-    if contrast < CONTRAST_MIN:
-        warnings.append({"code": "low_contrast", "message": "تباين ضعيف", "value": metrics["contrast"]})
-
-    return QualityReport(passed=not warnings, metrics=metrics, warnings=warnings)
+    warnings = evaluate_quality(metrics)
+    passed = not any(warning["blocking"] for warning in warnings)
+    return QualityReport(passed=passed, metrics=metrics, warnings=warnings)

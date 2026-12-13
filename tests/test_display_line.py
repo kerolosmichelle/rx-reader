@@ -27,6 +27,7 @@ def test_line_keeps_the_table_strength_text_without_respacing():
 
 def test_abstained_strength_is_not_put_in_the_line():
     validation = {
+        "status": "in_db",
         "strength_choice": "abstained",
         "product": {"name": "Voltaren", "strength": "50MG", "form_raw": "Tablet"},
     }

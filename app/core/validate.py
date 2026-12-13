@@ -13,7 +13,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core.normalize import (
+    DOSE_WORDS,
+    ascii_digits,
     field_key,
+    fold_arabic,
     form_from_raw,
     is_prefix_family,
     levenshtein,
@@ -69,6 +72,158 @@ _STRENGTH_RE = re.compile(
 # حدود المنطقية: صفر أو رقم ضخم معناه خطأ قراءة مش دواء
 MAX_SANE_STRENGTH_MG = 20000.0
 
+# رقم + وحدة، وبعده كسر زي 156 MG/5ML. بيستخدم لاستخراج التركيز من اسم المنتج.
+_STRENGTH_IN_NAME = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*(mcg|mg|gm|g|iu|%|units?)"
+    r"(?:\s*/\s*(\d+(?:[.,]\d+)?)?\s*(ml|g|gm|dose|puff))?",
+    re.IGNORECASE,
+)
+
+# علامات بتغيّر المنتج نفسه (إطلاق ممتد، تركيبة زيادة) ومش من كلمات الشكل
+_LINE_MARKERS = {
+    "sr", "mr", "xr", "cr", "forte", "plus", "duo", "retard",
+    "max", "junior", "baby", "infant", "adult", "adults", "d", "t", "hct",
+}
+
+
+_BARE_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def strength_from_name(name: str) -> str:
+    """التركيز المدفون في اسم المنتج، أو "" لو مش مقروء.
+
+    طبقة هيئة الدواء عندها 11,742 منتج (79.5% من القاعدة) بتركيز فاضي،
+    والتركيز مدفون في الاسم: `KETOFAN 200 SR`، `AUGMENTIN 1 GM TAB`. من غير
+    الاستخراج ده، أي مقارنة تركيز على الطبقة دي بتتخطى.
+    """
+    text = name or ""
+    match = _STRENGTH_IN_NAME.search(text)
+    if match:
+        candidate = f"{match.group(1)} {match.group(2)}"
+        if match.group(4):
+            candidate = f"{candidate}/{match.group(3) or ''}{match.group(4)}"
+        if parse_strength(candidate).value is not None:
+            return candidate
+
+    tokens = text.split()
+    for index, token in enumerate(tokens):
+        if not _BARE_NUMBER.fullmatch(token):
+            continue
+        following = tokens[index + 1].lower().strip(".,()") if index + 1 < len(tokens) else ""
+        if following in _LINE_MARKERS or index == len(tokens) - 1:
+            candidate = f"{token} mg"
+            if parse_strength(candidate).value is not None:
+                return candidate
+    return ""
+
+
+_ARABIC_LETTER = re.compile(r"[\u0600-\u06FF]")
+
+
+_ARABIC_ABBREVIATION = re.compile(
+    r"[\u0600-\u06FF]\.[\u0600-\u06FF](?:\.[\u0600-\u06FF])*\.?"
+)
+
+
+def arabic_key(text: str) -> str:
+    """مفتاح الاسم العربي للفهرسة، أو "" لو الاسم مش صالح.
+
+    name_ar في القاعدة مش نظيف (كلمات شكل ملزوقة وحروف مفردة)، وفهرسة نص زي
+    ده بتخلي المطابقة العشوائية ممكنة. بنفلتر قبل الفهرسة: ٣ حروف عربية على
+    الأقل، الحروف العربية ≥ 60% من المفتاح، ومش أكتر من حرف مفرد واحد.
+    """
+    cleaned = _ARABIC_ABBREVIATION.sub(" ", text or "")
+    key = name_key(cleaned)
+    if not key:
+        return ""
+    letters = [char for char in key if _ARABIC_LETTER.match(char)]
+    if len(letters) < 3:
+        return ""
+    compact = key.replace(" ", "")
+    if len(letters) / max(1, len(compact)) < 0.6:
+        return ""
+    # حرف عربي مفرد بعد شيل الاختصار المنقوط (س.ج -> س) مش بيمطابق حاجة وبيخلي
+    # المفتاح كله بلا فايدة. بنشيله من مفتاح العربي بس: name_key العامة بتفضل
+    # زي ما هي عشان المسار اللاتيني ما يتأثرش.
+    tokens = [
+        token
+        for token in key.split()
+        if not (len(token) == 1 and _ARABIC_LETTER.match(token))
+    ]
+    return " ".join(tokens)
+
+
+_ARABIC_PUNCT = re.compile(r"[^\w\u0600-\u06FF]+", re.UNICODE)
+
+
+def _arabic_compact(text: str) -> str:
+    """الاسم العربي مضغوط للمقارنة الكاملة: من غير مسافات ولا ترقيم."""
+    folded = ascii_digits(fold_arabic((text or "").strip()))
+    return _ARABIC_PUNCT.sub("", folded)
+
+
+def _is_arabic(text: str) -> bool:
+    return bool(_ARABIC_LETTER.search(text or ""))
+
+
+def _unit_family(unit: str) -> str:
+    unit = (unit or "").strip().lower()
+    return "g" if unit in {"g", "gm"} else unit
+
+
+def _same_number(first: StrengthCheck, second: StrengthCheck) -> bool:
+    if first.value is None or second.value is None:
+        return False
+    return (
+        first.value == second.value
+        and _unit_family(first.unit) == _unit_family(second.unit)
+    )
+
+
+def effective_strength(product: Product | None) -> str:
+    """تركيز المنتج: العمود لو مليان، وإلا اللي في الاسم."""
+    if product is None:
+        return ""
+    return (product.strength or "").strip() or (product.strength_from_name or "").strip()
+
+
+_NAME_TOKEN = re.compile(r"[a-z0-9\u0600-\u06FF]+")
+_DOSE_TOKEN_SET = {word.lower() for word in DOSE_WORDS}
+
+
+def _name_tokens(text: str) -> set[str]:
+    folded = ascii_digits(fold_arabic((text or "").lower()))
+    return {token for token in _NAME_TOKEN.findall(folded) if token not in _DOSE_TOKEN_SET}
+
+
+def _number_token(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def name_detail_mismatch(read_name: str, product: Product | None) -> list[str]:
+    """تفاصيل في الاسم المقروء مش موجودة في المنتج: 50، SR، Forte، D.
+
+    الاسم ممكن يكون عيلة اسم واحدة والمنتج مختلف (Sirdalud مقابل Sirdalud MR،
+    Ketofan مقابل Ketofan Plus)، والمقروء فيه رقم أو علامة مش في المنتج يعني
+    السطر مش مطابقة مؤكدة.
+    """
+    if product is None:
+        return []
+    if _is_arabic(read_name) and product.arabic_key == name_key(read_name):
+        # مطابقة عربية مؤكدة: التفاصيل بتتقارن بنفس الاسم، مفيش حاجة ناقصة
+        return []
+    read = _name_tokens(read_name)
+    # الاسم العربي للمنتج جزء من هويته: روشتة عربية لازم تتقارن باسمه العربي
+    known = _name_tokens(product.name) | _name_tokens(product.name_ar)
+    known_numbers = {token for token in known if token.isdigit()}
+    for text in (product.strength, product.strength_from_name):
+        parsed = parse_strength(text or "")
+        if parsed.value is not None:
+            known_numbers.add(_number_token(parsed.value))
+    missing = {token for token in read - known if token not in known_numbers}
+    markers = sorted((read & _LINE_MARKERS) - known)
+    return sorted(missing | set(markers))
+
 
 @dataclass(frozen=True)
 class Product:
@@ -80,6 +235,11 @@ class Product:
     form_code: str
     form_raw: str
     ingredients: str | None
+    # تركيز مدفون في اسم المنتج (KETOFAN 200 SR → 200 mg). فاضي لو مش مقروء.
+    strength_from_name: str = ""
+    # الاسم العربي (name_ar) ومفتاحه المطبع: روشتات كتير بتتكتب بالعربي
+    name_ar: str = ""
+    arabic_key: str = ""
 
     def as_dict(self) -> dict:
         return {
@@ -143,6 +303,8 @@ class MedicineDB:
             raise FileNotFoundError(missing_database_message(self.path))
         self.products: list[Product] = []
         self.by_key: dict[str, list[Product]] = {}
+        # فهرس الاسم العربي: نفس المفتاح المطبع، عشان «أوجمينتين» توصل Augmentin
+        self.by_arabic_key: dict[str, list[Product]] = {}
         self._load()
 
     def product_by_id(self, product_id: int) -> Product | None:
@@ -179,6 +341,7 @@ class MedicineDB:
             col_form = pick("form_code")
             col_form_raw = pick("form_name", "form_raw")
             col_ingredients = pick("ingredients", "has_composition")
+            col_name_ar = pick("name_ar")
             if not (col_id and col_name):
                 raise sqlite3.OperationalError("v_rx_products has no id/name columns")
 
@@ -193,6 +356,7 @@ class MedicineDB:
                     ("form_code", col_form),
                     ("form_raw", col_form_raw),
                     ("ingredients", col_ingredients),
+                    ("name_ar", col_name_ar),
                 )
                 if name
             )
@@ -205,6 +369,7 @@ class MedicineDB:
             record = dict(zip(names, row))
             raw_form = str(record.get("form_code") or "")
             display_form = normalize_form(raw_form) or normalize_form(str(record.get("form_raw") or ""))
+            name_text = str(record.get("name") or "")
             product = Product(
                 tier=str(record.get("tier") or ""),
                 product_id=int(record["pid"]),
@@ -218,9 +383,14 @@ class MedicineDB:
                     if record.get("ingredients") in (None, "", 0, "0")
                     else str(record.get("ingredients"))
                 ),
+                strength_from_name=strength_from_name(name_text),
+                name_ar=str(record.get("name_ar") or "").strip(),
+                arabic_key=arabic_key(str(record.get("name_ar") or "")),
             )
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
+            if product.arabic_key:
+                self.by_arabic_key.setdefault(product.arabic_key, []).append(product)
 
     def ingredients_for(self, product_id: int) -> list[dict]:
         """مكوّنات منتج من الطبقة المجتمعية: الاسم والمجموعة العلاجية.
@@ -272,6 +442,8 @@ class MedicineDB:
 
     def lookup(self, name: str, strength: str = "", form: str = "") -> Match:
         key = name_key(name)
+        # الاسم العربي ليه مفتاحه المنظّف: «بروفوسول 30 س.ج» -> «بروفوسول»
+        arabic = arabic_key(name) if _is_arabic(name) else ""
         if not key:
             return Match()
 
@@ -290,12 +462,35 @@ class MedicineDB:
 
         for product in self.by_key.get(key, []):
             add(product, EXACT_SCORE, "exact")
+        if arabic:
+            # الاسم العربي مطابقة كاملة كمان: نفس القواعد ونفس الحدود.
+            # المفتاح العربي بيتحسب بنفس التنظيف اللي الفهرس اتبنى بيه، وأكتر من
+            # منتج ممكن يتشاركوا نفس المفتاح (Profusol 10/20/30)، فبنفضّل اللي
+            # اسمه العربي الكامل هو اللي اتقرا بالظبط.
+            read_compact = _arabic_compact(name)
+            for product in self.by_arabic_key.get(arabic, []):
+                same_full_name = _arabic_compact(product.name_ar) == read_compact
+                add(product, EXACT_SCORE if same_full_name else 0.99, "exact")
 
         for product in self.products:
             if product.name_key == key:
                 continue
             if is_prefix_family(key, product.name_key):
                 add(product, BRAND_FAMILY_SCORE, "brand_family")
+
+        # fuzzy عربي: نفس الفلترة بس على المفتاح العربي (لو الاسم المقروء عربي)
+        if arabic:
+            for product in self.products:
+                other = product.arabic_key
+                if not other or other == arabic:
+                    continue
+                if abs(len(other) - len(arabic)) > 3:
+                    continue
+                if other[:1] != arabic[:1]:
+                    continue
+                score = 1.0 - levenshtein(arabic, other) / max(len(arabic), len(other))
+                if score >= FUZZY_MIN:
+                    add(product, min(0.99, score), "fuzzy")
 
         # fuzzy: بنفلتر قبل حساب المسافة عشان القاعدة الكبيرة تفضل سريعة
         for product in self.products:
@@ -311,7 +506,7 @@ class MedicineDB:
                 add(product, min(0.99, score), "fuzzy")
 
         if not scored:
-            return self._suggestions(key)
+            return self._suggestions(key, arabic)
 
         # الطبقة المجتمعية أولا عند التعادل، لأنها اللي فيها التركيب
         ranked = sorted(
@@ -360,16 +555,16 @@ class MedicineDB:
             ambiguous=ambiguous,
         )
 
-    def _suggestions(self, key: str) -> Match:
+    def _suggestions(self, key: str, arabic: str = "") -> Match:
         """الاسم مش موجود: أقرب ٣ أسماء بشرط تشابه ≥ 0.70، كاقتراح بس."""
         scored: list[tuple[float, Product]] = []
         for product in self.products:
-            other = product.name_key
+            other = product.arabic_key if arabic else product.name_key
             if not other:
                 continue
             if abs(len(other) - len(key)) > 4:
                 continue
-            score = similarity(key, other)
+            score = similarity(arabic or key, other)
             if score >= SUGGESTION_MIN:
                 scored.append((score, product))
         scored.sort(key=lambda item: -item[0])
@@ -465,28 +660,37 @@ def base_name(name: str, strength: str) -> str:
     return text
 
 
-def resolve_strength_row(match, written_strength: str, db: MedicineDB):
-    """لو المنتج ليه أكتر من تركيز في القاعدة، الرقم المكتوب هو اللي بيختار.
+def resolve_strength_row(match, written_strength: str, db: MedicineDB, written_form: str = ""):
+    """الرقم المكتوب هو اللي بيختار صف التركيز، والشكل بيفلتر الاختيار.
 
     بيرجّع (product, حالة): matched / only_one / abstained.
-    - only_one: مفيش غير تركيز واحد، مفيش اختيار أصلاً.
-    - abstained: الرقم مش مقروء أو مش مطابق لأي صف → ممنوع نختار بالظنة.
+    - matched: صف بنفس الرقم ونفس الوحدة (ونفس الشكل لو الشكل اتعرّف).
+    - only_one: المنتج ملوش أي رقم تركيز في القاعدة، فمفيش اختيار أصلًا.
+    - abstained: فيه أرقام في القاعدة والرقم المكتوب مش منها (أو مش مقروء)
+      → ممنوع نختار بالظنة.
+
+    التركيز بيتقرا من العمود أو من الاسم (`strength_from_name`)، عشان طبقة
+    هيئة الدواء اللي تركيزها في العمود فاضي (79.5% من القاعدة) تتحسب.
     """
     product = getattr(match, "product", None)
     if product is None:
         return None, "none"
-    siblings = [item for item in db.products if item.name_key == product.name_key]
-    strengths = {(item.strength or "").strip().lower() for item in siblings if (item.strength or "").strip()}
-    if len(strengths) <= 1:
+    family = [item for item in db.products if item.name_key == product.name_key]
+    form_code = normalize_form(written_form)
+    if form_code:
+        same_form = [item for item in family if item.form_code == form_code]
+        if same_form:
+            # نفس الشكل الأول: مش بنختار لبوس لمكتوب أقراص
+            family = same_form
+    known = [(item, parse_strength(effective_strength(item))) for item in family]
+    known = [(item, parsed) for item, parsed in known if parsed.value is not None]
+    if not known:
         return product, "only_one"
-    parsed = parse_strength(written_strength)
-    if parsed.value is None:
+    written = parse_strength(written_strength)
+    if written.value is None:
         return None, "abstained"
-    for item in siblings:
-        candidate = parse_strength(item.strength)
-        if candidate.value is not None and candidate.value == parsed.value and (
-            candidate.unit or ""
-        ) == (parsed.unit or ""):
+    for item, parsed in known:
+        if _same_number(written, parsed):
             return item, "matched"
     return None, "abstained"
 
@@ -507,35 +711,58 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
         }
 
     match = db.lookup(row_name, strength, form)
-    strength_row, strength_choice = resolve_strength_row(match, strength, db)
+    strength_row, strength_choice = resolve_strength_row(match, strength, db, form)
     canonical = match.canonical_name
     strength_note = ""
     if strength_choice == "matched" and strength_row is not None:
         canonical = strength_row.name
-        strength_note = f"التركيز اتحدد من الرقم المكتوب: {strength_row.strength}"
+        matched_strength = effective_strength(strength_row)
+        if matched_strength:
+            strength_note = f"التركيز اتحدد من الرقم المكتوب: {matched_strength}"
     elif strength_choice == "abstained" and match.product is not None:
-        canonical = base_name(match.product.name, match.product.strength)
+        canonical = base_name(match.product.name, effective_strength(match.product))
         strength_note = (
-            "فيه أكتر من تركيز للمنتج ده في القاعدة، والرقم مش مقروء كفاية: "
+            "التركيز المكتوب مش من تركيزات المنتج ده في القاعدة (أو مش مقروء): "
             "مش بنختار تركيز، راجع الروشتة"
         )
     form_check = check_form(form, strength_row or match.product)
 
+    # --- تنزيل الحالة: مطابقة الاسم لوحدها مش تأكيد للسطر ---
+    downgrades: list[str] = []
+    written_check = parse_strength(strength)
+    chosen_product = strength_row or match.product
+    if written_check.value is not None:
+        known_strength = effective_strength(chosen_product)
+        if not known_strength:
+            # الصف المطابق من غير تركيز في القاعدة (79.5% من القاعدة كده)
+            downgrades.append(f"المكتوب {strength.strip()} والمنتج في القاعدة من غير تركيز")
+            strength_choice = "abstained"
+        elif strength_choice != "matched":
+            downgrades.append(f"المكتوب {strength.strip()} والمنتج {known_strength}")
+            strength_choice = "abstained"
+    if not form_check.ok:
+        downgrades.append(
+            f"الشكل المكتوب {form_check.written or form.strip()} وشكل المنتج {form_check.db_form}"
+        )
+    details = name_detail_mismatch(row_name, chosen_product)
+    if details:
+        downgrades.append("تفصيل في الاسم مش في المنتج: " + "، ".join(details))
+
     if match.kind is None:
         status = "not_in_db"
         note = "مش موجود في القاعدة: الاسم بيتكتب زي ما القراءات اتفقت عليه"
-    elif match.auto_accept:
+    elif match.auto_accept and not downgrades:
         status = "in_db"
         note = "موجود في القاعدة" if match.kind == "exact" else "موجود، عيلة الاسم"
     else:
         status = "review"
-        note = "قريب، راجع الاسم"
+        note = "قريب، راجع الاسم" if not downgrades else "راجع السطر: " + " · ".join(downgrades)
 
     if strength_note:
         note = f"{note} · {strength_note}"
     if match.ambiguous:
         note = f"{note} · فيه أكتر من احتمال"
-    if not form_check.ok:
+    if not form_check.ok and "الشكل" not in note:
         note = f"{note} · الشكل مختلف عن القاعدة"
 
     return {
@@ -560,6 +787,7 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
             else None
         ),
         "strength_choice": strength_choice,
+        "downgrades": downgrades,
         "candidates": match.candidates,
         "ambiguous": match.ambiguous,
         "strength": {
@@ -592,18 +820,17 @@ def display_line(product: dict, include_strength: bool = True) -> str:
 
 
 def display_name(row_name: str, validation: dict) -> str:
-    """الاسم اللي بيتعرض: صف القاعدة لو الاسم اتطابق، وإلا الاسم المقروء.
+    """الاسم اللي بيتعرض: صف القاعدة في `in_db` بس، وإلا الاسم المقروء.
 
+    `in_db` معناها إن الاسم والتركيز والشكل والتفاصيل كلهم متوافقين. `review`
+    معناها فيه حاجة مش متأكدة (تركيز مش من المنتج، شكل مختلف، أو تفصيل في
+    الاسم زي SR/Forte)، فبيتعرض اللي اتقرا وصف القاعدة بيفضل في المرشحين.
     ممنوع نستبدل الاسم المقروء باقتراح من غير ما المستخدم يضغط عليه.
     """
     product = validation.get("product") or {}
-    if product.get("name"):
+    if product.get("name") and validation.get("status") == "in_db":
         return display_line(
             product,
             include_strength=validation.get("strength_choice") != "abstained",
         )
-    match = validation.get("match") or {}
-    if match.get("canonical_name"):
-        # نص القاعدة زي ما هو مخزّن، مش صيغة الخط
-        return match["canonical_name"]
     return row_name

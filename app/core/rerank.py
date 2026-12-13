@@ -146,7 +146,10 @@ def decide(
     # الاختيار لازم يعدّي نفس حدود القاعدة، وإلا يبقى مجرد اقتراح
     check = validate_medicine(chosen, strength, form, db)
     if check.get("status") != "in_db":
+        details = "، ".join(check.get("downgrades") or [])
         decision.reason = f"الاختيار {chosen} مش مطابقة مؤكدة في القاعدة"
+        if details:
+            decision.reason = f"{decision.reason}: {details}"
         return decision
     if not (check.get("strength") or {}).get("ok", True):
         decision.reason = f"التركيز مختلف عن {chosen}"

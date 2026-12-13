@@ -7,6 +7,7 @@ import base64
 
 from app.config import Settings
 from app.providers import build_providers, family_of
+from app.providers.gemini import GeminiProvider
 from app.providers.groq import ENDPOINT, MAX_IMAGES_PER_REQUEST, GroqProvider
 from app.providers.mock import MockProvider
 

@@ -18,7 +18,13 @@ async def health(request: Request):
     examples = store.records()
     return {
         "ok": bool(providers) and any(provider["available"] for provider in providers),
-        "mode": "mock" if all(p["name"].startswith("mock") for p in providers) else "live",
+        "mode": (
+            "unconfigured"
+            if not providers
+            else "mock"
+            if all(p["name"].startswith("mock") for p in providers)
+            else "live"
+        ),
         "prompt_version": settings.prompt_version,
         "providers": providers,
         "database": {
@@ -30,6 +36,7 @@ async def health(request: Request):
         "examples": {"count": len(examples)},
         "limits": {
             "consensus_min": settings.consensus_min,
+            "allow_single_provider": settings.allow_single_provider,
             "max_examples": settings.max_examples,
             "request_timeout_s": settings.request_timeout_s,
             "total_timeout_s": settings.total_timeout_s,
@@ -38,6 +45,7 @@ async def health(request: Request):
         },
         "privacy": {
             "store_raw": settings.store_raw,
+            "cache_enabled": settings.cache_enabled,
             "delete_image_after": settings.delete_image_after,
         },
     }

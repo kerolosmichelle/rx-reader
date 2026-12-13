@@ -153,7 +153,11 @@ async def read_prescription(
     store = request.app.state.store
     cache: Cache = request.app.state.cache
 
-    raw = await image.read()
+    # Read at most one byte beyond the configured limit. prepare_image uses
+    # that extra byte to return the normal `too_large` response without first
+    # copying an arbitrarily large upload into application memory.
+    max_upload_bytes = max(0, settings.image_max_mb) * 1024 * 1024
+    raw = await image.read(max_upload_bytes + 1)
     try:
         prepared = prepare_image(raw, settings.image_max_side, settings.image_max_mb)
     except ImageRejected as exc:
@@ -200,6 +204,7 @@ async def read_prescription(
     )
     prompt, example_images = build_prompt(base_prompt, examples, store)
 
+    request_started = asyncio.get_running_loop().time()
     tasks = [
         asyncio.create_task(
             _ask_one(
@@ -233,7 +238,12 @@ async def read_prescription(
     from_cache = any(cached for _answer, cached in collected)
 
     try:
-        consensus = compare(answers, settings.consensus_min, settings.prompt_version)
+        consensus = compare(
+            answers,
+            settings.consensus_min,
+            settings.prompt_version,
+            allow_single_provider=settings.allow_single_provider,
+        )
     except Exception:
         raise HTTPException(
             status_code=502,
@@ -274,7 +284,13 @@ async def read_prescription(
             )
 
     # --- المرحلة التانية (اختيارية): اختيار الاسم من مرشحين القاعدة ---
-    rerank_stats = {"enabled": bool(settings.db_rerank), "asked": 0, "accepted": 0, "rejected": 0}
+    rerank_stats = {
+        "enabled": bool(settings.db_rerank),
+        "asked": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "timed_out": 0,
+    }
     decisions: dict[int, object] = {}
     if settings.db_rerank and db is not None:
         providers_by_name = {provider.name: provider for provider in providers}
@@ -304,9 +320,21 @@ async def read_prescription(
             return index, row, validation, provider.name, answer
 
         if pending:
-            gathered = await asyncio.gather(
-                *(_ask_rerank(*item) for item in pending), return_exceptions=True
+            rerank_tasks = [
+                asyncio.create_task(_ask_rerank(*item)) for item in pending
+            ]
+            remaining_s = max(
+                0.0,
+                settings.total_timeout_s
+                - (asyncio.get_running_loop().time() - request_started),
             )
+            done, unfinished = await asyncio.wait(rerank_tasks, timeout=remaining_s)
+            rerank_stats["timed_out"] = len(unfinished)
+            for task in unfinished:
+                task.cancel()
+            if unfinished:
+                await asyncio.gather(*unfinished, return_exceptions=True)
+            gathered = await asyncio.gather(*done, return_exceptions=True)
             for item in gathered:
                 if isinstance(item, BaseException):
                     logger.warning("rerank task failed: %s", item.__class__.__name__)
@@ -363,7 +391,10 @@ async def read_prescription(
 
     image_id = uuid.uuid4().hex
     image_path: str | None = None
-    if save_example and consent in IMAGE_CONSENTS:
+    retain_for_example = consent in IMAGE_CONSENTS and (
+        save_example or not settings.delete_image_after
+    )
+    if retain_for_example:
         # الصورة بتتخزن بس لو synthetic أو بموافقة مكتوبة
         pending_dir = store.directory / "pending"
         pending_dir.mkdir(parents=True, exist_ok=True)

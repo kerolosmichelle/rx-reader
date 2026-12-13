@@ -15,6 +15,11 @@ def test_parses_clean_block():
     assert reading.notes == "after food"
 
 
+def test_parses_plain_json_from_structured_model_output():
+    raw = GOOD.split("\n", 1)[1].rsplit("\n", 1)[0]
+    assert parse_reading(raw).medicines[0].name == "Augmentin"
+
+
 def test_ignores_text_around_block():
     raw = "Sure! Here is the result:\n```json\n" + GOOD + "\n```\nHope it helps."
     assert extract_block(raw).startswith("{")

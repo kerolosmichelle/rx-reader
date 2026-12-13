@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app.core.rerank import build_prompt, decide, pick
@@ -85,6 +87,30 @@ def test_rerank_can_be_switched_off(client, monkeypatch):
     body = response.json()
     assert body["stats"]["rerank"]["enabled"] is False
     assert body["stats"]["rerank"]["asked"] == 0
+    assert body["medicines"][0]["name"] == "Panadl"
+
+
+def test_rerank_respects_total_request_timeout(client, monkeypatch):
+    with client("agree") as api:
+        api.app.state.settings.total_timeout_s = 1
+        providers = [
+            MockProvider("mock-a", raw=READ_NEAR_MISS, raw_ask=contract("Panadol 500 mg")),
+            MockProvider("mock-b", raw=READ_NEAR_MISS, raw_ask=contract("Panadol 500 mg")),
+        ]
+
+        async def slow_ask(_prompt):
+            await asyncio.sleep(2)
+
+        for provider in providers:
+            provider.ask = slow_ask
+        api.app.state.providers = providers
+        response = api.post(
+            "/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")}, data={}
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["stats"]["rerank"]["timed_out"] == 1
     assert body["medicines"][0]["name"] == "Panadl"
 
 

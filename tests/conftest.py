@@ -58,10 +58,13 @@ def make_blank_image() -> bytes:
 def client(tmp_path, monkeypatch):
     """عميل ببيئة معزولة: كاش ومكتبة أمثلة وجلسات في مجلد مؤقت."""
 
-    def build(variant: str = "split", mock_mode: str = "on") -> TestClient:
+    def build(
+        variant: str = "split", mock_mode: str = "on", cache_enabled: str = "true"
+    ) -> TestClient:
         monkeypatch.setenv("MOCK_MODE", mock_mode)
         monkeypatch.setenv("MOCK_VARIANT", variant)
         monkeypatch.setenv("CACHE_DIR", str(tmp_path / "cache"))
+        monkeypatch.setenv("CACHE_ENABLED", cache_enabled)
         monkeypatch.setenv("EXAMPLES_DIR", str(tmp_path / "examples"))
         monkeypatch.setenv("SESSIONS_DIR", str(tmp_path / "sessions"))
         monkeypatch.setenv("MEDS_DB_PATH", str(MEDS_DB))

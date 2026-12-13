@@ -94,6 +94,18 @@ def test_single_reading_goes_entirely_to_unclear():
     assert any("قراءة واحدة فقط" in note for note in result.notes)
 
 
+def test_single_provider_can_return_rows_only_when_explicitly_enabled():
+    result = compare(
+        [answer("gemini", [AUGMENTIN])],
+        consensus_min=2,
+        allow_single_provider=True,
+    )
+    assert [row.name for row in result.medicines] == ["Augmentin"]
+    assert not result.unclear
+    assert confidence_for(result.medicines[0], "exact", result.providers_ok) == "low"
+    assert "مراجعة بشرية" in result.notes[0]
+
+
 def test_provider_unclear_lines_are_kept():
     result = compare(
         [

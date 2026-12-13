@@ -27,12 +27,34 @@ const state = {
   file: null,
   prepared: null,
   result: null,
+  providerCount: 3,
+  mode: "unknown",
 };
 
 const $ = (id) => document.getElementById(id);
 
 function show(id, visible = true) {
   $(id).hidden = !visible;
+}
+
+async function loadHealth() {
+  try {
+    const response = await fetch("/api/v1/health");
+    if (!response.ok) return;
+    const health = await response.json();
+    state.providerCount = health.providers.length;
+    state.mode = health.mode;
+    $("loading-title").textContent = `بنسأل ${state.providerCount} قراءات مختلفة…`;
+    if (health.mode === "mock") {
+      $("mode-banner").textContent = "وضع عرض تجريبي: النتائج وهمية وثابتة وليست قراءة للروشتة. ظبّط مفتاح مزوّد حقيقي قبل المسابقة.";
+      show("mode-banner", true);
+    } else if (health.mode === "unconfigured") {
+      $("mode-banner").textContent = "مفيش مزوّد قراءة متظبط. أضف مفتاح Gemini أو مزوّد آخر في ملف .env ثم أعد تشغيل السيرفر.";
+      show("mode-banner", true);
+    }
+  } catch (error) {
+    state.mode = "unknown";
+  }
 }
 
 /* ---------- تجهيز الصورة ---------- */
@@ -211,11 +233,12 @@ function providerRows(count) {
 
 async function runRead(allowLowQuality = false) {
   if (!state.prepared) return;
+  if (state.mode === "unknown") await loadHealth();
   show("step-quality", false);
   show("step-error", false);
   show("step-result", false);
   show("step-loading", true);
-  providerRows(3);
+  providerRows(state.providerCount);
   $("read-btn").disabled = true;
 
   const form = new FormData();
@@ -282,9 +305,14 @@ function escapeHtml(text) {
 
 function render(result) {
   const failed = result.providers.filter((provider) => !provider.ok);
-  $("provider-note").textContent = failed.length
+  const summary = result.stats.providers_ok === 1
+    ? "قراءة واحدة فقط؛ لا يوجد توافق مستقل، راجع كل الحقول"
+    : failed.length
     ? `قراءة واحدة مش ردّت، النتيجة من ${result.stats.providers_ok} قراءات`
     : `النتيجة من ${result.stats.providers_ok} قراءات متفقة`;
+  $("provider-note").textContent = state.mode === "mock"
+    ? `تجربة وهمية فقط — ${summary}، والنتيجة لا تقرأ الصورة.`
+    : summary;
 
   const wrap = $("table-wrap");
   if (!result.medicines.length) {
@@ -424,3 +452,5 @@ $("reset-btn").addEventListener("click", () => {
 });
 $("save-correction").addEventListener("click", saveCorrection);
 $("cancel-correction").addEventListener("click", () => show("step-correct", false));
+
+loadHealth();

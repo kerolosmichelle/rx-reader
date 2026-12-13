@@ -75,6 +75,7 @@ class Settings:
     prompt_version: str = "reader_v2"
     max_examples: int = 3
     consensus_min: int = 2
+    allow_single_provider: bool = False
     request_timeout_s: int = 60
     total_timeout_s: int = 90
     image_max_mb: int = 10
@@ -84,6 +85,7 @@ class Settings:
     meds_db_path: Path = BASE_DIR / "app" / "data" / "medicines.db"
     examples_dir: Path = BASE_DIR / "app" / "data" / "examples"
     cache_dir: Path = BASE_DIR / "cache"
+    cache_enabled: bool = False
     sessions_dir: Path = BASE_DIR / "app" / "data" / "sessions"
     store_raw: bool = False
     delete_image_after: bool = True
@@ -114,6 +116,7 @@ def load_settings() -> Settings:
         prompt_version=_str("PROMPT_VERSION", "reader_v2"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),
+        allow_single_provider=_bool("ALLOW_SINGLE_PROVIDER", False),
         request_timeout_s=_int("REQUEST_TIMEOUT_S", 60),
         total_timeout_s=_int("TOTAL_TIMEOUT_S", 90),
         image_max_mb=_int("IMAGE_MAX_MB", 10),
@@ -121,6 +124,7 @@ def load_settings() -> Settings:
         meds_db_path=_path("MEDS_DB_PATH", "app/data/medicines.db"),
         examples_dir=_path("EXAMPLES_DIR", "app/data/examples"),
         cache_dir=_path("CACHE_DIR", "cache"),
+        cache_enabled=_bool("CACHE_ENABLED", False),
         sessions_dir=_path("SESSIONS_DIR", "app/data/sessions"),
         store_raw=_bool("STORE_RAW", False),
         delete_image_after=_bool("DELETE_IMAGE_AFTER", True),

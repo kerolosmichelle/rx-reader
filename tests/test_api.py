@@ -1,5 +1,8 @@
 """المسار الكامل بـ mock provider: من صورة لحد جدول، من غير مفتاح ومن غير شبكة."""
 
+import json
+from pathlib import Path
+
 from tests.conftest import make_blank_image, make_image
 
 
@@ -71,6 +74,17 @@ def test_second_identical_upload_comes_from_cache(post_image):
     assert second.json()["medicines"] == first.json()["medicines"]
 
 
+def test_cache_can_be_disabled_for_unconsented_prescriptions(client, tmp_path):
+    with client("agree", cache_enabled="false") as api:
+        image = make_image()
+        first = api.post("/api/v1/read", files={"image": ("rx.png", image, "image/png")})
+        second = api.post("/api/v1/read", files={"image": ("rx.png", image, "image/png")})
+
+        assert first.status_code == second.status_code == 200
+        assert first.json()["cached"] is second.json()["cached"] is False
+        assert list((tmp_path / "cache").glob("*.json")) == []
+
+
 def test_correction_is_stored_with_a_diff(client):
     with client("agree") as api:
         read = api.post("/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")})
@@ -113,17 +127,73 @@ def test_correction_is_stored_with_a_diff(client):
         assert stats.json()["last_corrected_at"]
 
 
+def test_consent_alone_does_not_retain_image_by_default(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    assert json.loads(session_path.read_text(encoding="utf-8"))["image_path"] is None
+
+
+def test_explicit_example_save_overrides_default_image_deletion(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"save_example": "true", "consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    saved_path = json.loads(session_path.read_text(encoding="utf-8"))["image_path"]
+    assert saved_path is not None and Path(saved_path).exists()
+
+
+def test_delete_image_setting_allows_consented_retention(client):
+    with client("agree") as api:
+        api.app.state.settings.delete_image_after = False
+        response = api.post(
+            "/api/v1/read",
+            files={"image": ("rx.png", make_image(), "image/png")},
+            data={"consent": "synthetic"},
+        )
+        session_path = api.app.state.settings.sessions_dir / f"{response.json()['image_id']}.json"
+
+    assert response.status_code == 200
+    saved_path = json.loads(session_path.read_text(encoding="utf-8"))["image_path"]
+    assert saved_path is not None and Path(saved_path).exists()
+
+
 def test_correction_for_unknown_image_is_404(client):
     with client("agree") as api:
         response = api.post(
             "/api/v1/corrections",
             json={
-                "image_id": "nope",
+                "image_id": "0" * 32,
                 "corrected_result": {"medicines": [], "unclear": [], "notes": ""},
                 "consent": "none",
             },
         )
         assert response.status_code == 404
+
+
+def test_correction_rejects_path_traversal_image_id(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/corrections",
+            json={
+                "image_id": "../../.env",
+                "corrected_result": {"medicines": [], "unclear": [], "notes": ""},
+                "consent": "none",
+            },
+        )
+
+    assert response.status_code == 422
 
 
 def test_bad_consent_is_rejected(client):
@@ -149,10 +219,13 @@ def test_health_reports_mock_mode_and_database(client):
         assert body["database"]["available"] is True
         assert body["database"]["products"] > 10
         assert len(body["providers"]) == 3
+        assert body["privacy"]["cache_enabled"] is True
 
 
 def test_no_provider_configured_returns_clear_503(client):
     with client("agree", mock_mode="off") as api:
+        health = api.get("/api/v1/health")
+        assert health.json()["mode"] == "unconfigured"
         response = api.post(
             "/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")}
         )

@@ -1,8 +1,9 @@
-/* روشتي — صفحة واحدة. تجهيز الصورة وفحص الوضوء في المتصفح قبل أي استدعاء API. */
+/* روشتي - صفحة واحدة. تجهيز الصورة وفحص الوضوء في المتصفح قبل أي استدعاء API. */
 
 const MAX_MB = 10;
 const MAX_SIDE = 1600;
 const JPEG_QUALITY = 0.85;
+const SLOW_HINT_AFTER_S = 20;
 
 // نفس حدود الفحص اللي في الباك اند (القسم 3). نقطة بداية تتظبط على مجموعة الاختبار.
 const QUALITY = {
@@ -23,16 +24,88 @@ const FIELD_LABELS = {
   duration: "المدة",
 };
 
+const ERROR_KIND_LABELS = {
+  quota: "حد الاستخدام خلص",
+  network: "مشكلة في الشبكة",
+  service: "خطأ في الخدمة",
+  key: "المفتاح مش مظبوط",
+  request: "الطلب نفسه مرفوض",
+  parse: "الرد جه بشكل مش مفهوم",
+  unknown: "خطأ غير معروف",
+};
+
+const QUALITY_LABELS = {
+  blurry: "الصورة مهزوزة أو مش واضحة",
+  too_dark: "الإضاءة ضعيفة",
+  too_bright: "الإضاءة قوية أوي",
+  glare: "فيه انعكاس على الورق",
+  low_contrast: "التباين ضعيف بين الحبر والورق",
+};
+
 const state = {
   file: null,
   prepared: null,
+  quality: null,
   result: null,
+  health: null,
+  controller: null,
+  timer: null,
+  startedAt: 0,
+  lastAllowLowQuality: false,
 };
 
 const $ = (id) => document.getElementById(id);
 
 function show(id, visible = true) {
   $(id).hidden = !visible;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[character]));
+}
+
+/* الأرقام والأسماء اللاتينية جوه نص عربي بتتقلب، فبنثبت اتجاهها. */
+function ltr(text) {
+  return `<span class="ltr" dir="ltr">${escapeHtml(text)}</span>`;
+}
+
+/* ---------- حالة النظام (mock / live / القاعدة) ---------- */
+
+async function loadHealth() {
+  try {
+    const response = await fetch("/api/v1/health", { headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    state.health = await response.json();
+    renderBanner(state.health);
+  } catch (error) {
+    /* الصفحة بتشتغل عادي من غير البانر */
+  }
+}
+
+function renderBanner(health) {
+  const banner = $("status-banner");
+  const providers = (health.providers || []).filter((provider) => provider.available);
+  const parts = [];
+  if (health.mode === "mock") {
+    parts.push("وضع تجريبي: القراءة جاية من providers وهميين، مش من الصورة. المسار كله شغال من غير مفاتيح ولا فلوس.");
+  }
+  if (!providers.length) {
+    parts.push("مفيش provider متاح: ضيف مفتاح في .env أو سيب MOCK_MODE=auto.");
+  } else if (health.mode !== "mock") {
+    parts.push(`القراءات شغالة على: ${providers.map((provider) => provider.name).join("، ")}.`);
+  }
+  if (health.database && health.database.available === false) {
+    parts.push("قاعدة الأدوية مش محمّلة، فالتحقق من الأسماء متوقف.");
+  }
+  if (!parts.length) {
+    banner.hidden = true;
+    return;
+  }
+  banner.textContent = parts.join(" ");
+  banner.classList.toggle("banner-warn", health.mode === "mock" || !providers.length);
+  banner.hidden = false;
 }
 
 /* ---------- تجهيز الصورة ---------- */
@@ -159,6 +232,16 @@ function qualityCheck(canvas) {
   };
 }
 
+function describeQualityMetrics(metrics) {
+  if (!metrics) return "";
+  return [
+    `الحدّة ${ltr(metrics.blur_variance)}`,
+    `السطوع ${ltr(metrics.brightness)}`,
+    `التباين ${ltr(metrics.contrast)}`,
+    `الانعكاس ${ltr(Number(metrics.glare_ratio).toFixed(2))}`,
+  ].join(" · ");
+}
+
 /* ---------- الرفع والقراءة ---------- */
 
 function setError(message) {
@@ -167,10 +250,17 @@ function setError(message) {
   node.hidden = !message;
 }
 
+function resetSteps() {
+  ["step-quality", "step-error", "step-result", "step-correct", "step-loading"].forEach((id) => show(id, false));
+}
+
 async function onFile(file) {
   setError("");
   if (!file) return;
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+
+  const type = file.type || "";
+  const looksLikeImage = /^image\/(jpeg|png|webp)$/.test(type) || /\.(jpe?g|png|webp)$/i.test(file.name || "");
+  if (!looksLikeImage) {
     setError("الملف مش صورة مدعومة. JPEG أو PNG أو WebP بس.");
     return;
   }
@@ -179,44 +269,91 @@ async function onFile(file) {
     return;
   }
 
-  const { blob, canvas } = await prepare(file);
-  state.file = file;
-  state.prepared = { blob, canvas };
+  resetSteps();
+  try {
+    const { blob, canvas } = await prepare(file);
+    state.file = file;
+    state.prepared = { blob, canvas };
+    state.result = null;
 
-  $("preview").src = URL.createObjectURL(blob);
-  show("preview-wrap", true);
-  show("step-result", false);
-  show("step-correct", false);
-  show("step-error", false);
+    $("preview").src = URL.createObjectURL(blob);
+    show("preview-wrap", true);
 
-  const quality = qualityCheck(canvas);
-  state.quality = quality;
-  if (!quality.passed) {
-    $("quality-reasons").textContent = quality.warnings.map((warning) => warning.message).join(" · ");
-    show("step-quality", true);
-  } else {
-    show("step-quality", false);
+    const quality = qualityCheck(canvas);
+    state.quality = quality;
+    if (!quality.passed) {
+      $("quality-reasons").innerHTML = quality.warnings
+        .map((warning) => `<li>${escapeHtml(QUALITY_LABELS[warning.code] || warning.message)}</li>`)
+        .join("");
+      $("quality-metrics").innerHTML = describeQualityMetrics(quality.metrics);
+      show("step-quality", true);
+    } else {
+      show("step-quality", false);
+    }
+  } catch (error) {
+    setError("مش قادرين نقرا الصورة دي. جرّب صورة تانية بصيغة JPEG أو PNG.");
+    state.prepared = null;
+    show("preview-wrap", false);
   }
 }
 
-function providerRows(count) {
+function providerNames() {
+  const providers = (state.health && state.health.providers) || [];
+  const available = providers.filter((provider) => provider.available).map((provider) => provider.name);
+  return available.length ? available : ["قراءة ١", "قراءة ٢", "قراءة ٣"];
+}
+
+function providerRows() {
+  const names = providerNames();
   const list = $("progress");
   list.innerHTML = "";
-  for (let i = 1; i <= count; i += 1) {
+  $("loading-count").textContent = String(names.length);
+  names.forEach((name) => {
     const item = document.createElement("li");
-    item.innerHTML = `<span>قراءة ${i}</span><span class="dot">بنسأل…</span>`;
+    item.dataset.provider = name;
+    item.innerHTML = `<span class="name">${ltr(name)}</span><span class="dot">بنسأل…</span>`;
     list.appendChild(item);
+  });
+}
+
+function startTimer() {
+  state.startedAt = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - state.startedAt) / 1000);
+    const slow = seconds >= SLOW_HINT_AFTER_S ? " · القراءة ممكن تاخد لحد ٩٠ ثانية، استنى شوية." : "";
+    $("loading-elapsed").innerHTML = `استنينا ${ltr(seconds)} ثانية${slow}`;
+  };
+  tick();
+  state.timer = setInterval(tick, 500);
+}
+
+function stopTimer() {
+  if (state.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
   }
+}
+
+function markProviderRow(name, ok) {
+  const row = document.querySelector(`#progress li[data-provider="${CSS.escape(name)}"]`);
+  if (!row) return;
+  const dot = row.querySelector(".dot");
+  dot.textContent = ok ? "ردّ" : "فشل";
+  dot.classList.add(ok ? "done" : "fail");
 }
 
 async function runRead(allowLowQuality = false) {
   if (!state.prepared) return;
-  show("step-quality", false);
-  show("step-error", false);
-  show("step-result", false);
+  state.lastAllowLowQuality = allowLowQuality;
+
+  resetSteps();
   show("step-loading", true);
-  providerRows(3);
-  $("read-btn").disabled = true;
+  providerRows();
+  startTimer();
+  setBusy(true);
+
+  const controller = new AbortController();
+  state.controller = controller;
 
   const form = new FormData();
   form.append("image", state.prepared.blob, "prescription.jpg");
@@ -224,35 +361,153 @@ async function runRead(allowLowQuality = false) {
   form.append("consent", "none");
 
   try {
-    const response = await fetch("/api/v1/read", { method: "POST", body: form });
-    const body = await response.json();
+    const response = await fetch("/api/v1/read", { method: "POST", body: form, signal: controller.signal });
+    const body = await readJson(response);
+
     if (!response.ok) {
       show("step-loading", false);
-      showError(body.detail || { message: "حصل خطأ غير متوقع" });
+      showError(describeFailure(response.status, body));
       return;
     }
+
     state.result = body;
+    (body.providers || []).forEach((provider) => markProviderRow(provider.name, provider.ok));
     render(body);
     show("step-loading", false);
     show("step-result", true);
   } catch (error) {
     show("step-loading", false);
-    showError({ message: "مش قادرين نوصل للسيرفر. اتأكد إنه شغال وجرّب تاني.", detail: String(error) });
+    if (error && error.name === "AbortError") {
+      setError("اتلغت القراءة. الصورة لسه موجودة، تقدر تجرّب تاني.");
+      return;
+    }
+    showError({
+      title: "مش قادرين نوصل للسيرفر",
+      message: "اتأكد إن السيرفر شغال (uvicorn app.main:app) وإن النت شغال، وجرّب تاني.",
+      detail: String(error && error.message ? error.message : error),
+    });
   } finally {
-    $("read-btn").disabled = false;
+    stopTimer();
+    state.controller = null;
+    setBusy(false);
   }
 }
 
-function showError(detail) {
-  $("error-message").textContent = detail.message || "حصل خطأ";
+async function readJson(response) {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    return { detail: { message: text.slice(0, 500) } };
+  }
+}
+
+function setBusy(busy) {
+  ["read-btn", "quality-continue", "retry-btn", "reset-btn", "quality-retry"].forEach((id) => {
+    const node = $(id);
+    if (node) node.disabled = busy;
+  });
+  const loading = $("step-loading");
+  loading.setAttribute("aria-busy", busy ? "true" : "false");
+}
+
+/* ---------- الأخطاء: كل كود ورسالته ---------- */
+
+function describeFailure(status, body) {
+  const detail = body && body.detail !== undefined ? body.detail : body;
+  const message = typeof detail === "string" ? detail : (detail && detail.message) || "";
+
+  if (status === 422) {
+    if (detail && detail.code === "low_quality") {
+      return {
+        title: "الصورة مش واضحة",
+        message: "السيرفر رفض الصورة قبل ما يقراها. صوّر تاني في نور أحسن، أو كمّل على مسؤوليتك.",
+        items: (detail.warnings || []).map((warning) => QUALITY_LABELS[warning.code] || warning.code),
+        detail: describeQualityMetrics(detail.metrics),
+      };
+    }
+    return {
+      title: "الصورة مرفوضة",
+      message: message || "الصيغة أو الحجم أو أبعاد الصورة مش مقبولين.",
+      detail: detail && detail.details ? JSON.stringify(detail.details, null, 2) : "",
+    };
+  }
+
+  if (status === 413) {
+    return { title: "الصورة كبيرة", message: "الصورة أكبر من الحد المسموح. صغّرها أو صوّر بجودة أقل." };
+  }
+
+  if (status === 502) {
+    const providers = (detail && detail.providers) || [];
+    return {
+      title: "مفيش قراءة وصلت",
+      message: message || "كل الـ providers فشلت في القراءة دي.",
+      items: providers.map((provider) => {
+        const kind = ERROR_KIND_LABELS[provider.error_kind] || ERROR_KIND_LABELS.unknown;
+        return `${provider.name}: ${kind}${provider.error ? ` (${provider.error})` : ""}`;
+      }),
+      detail: providers.length ? JSON.stringify(providers, null, 2) : "",
+    };
+  }
+
+  if (status === 503) {
+    return {
+      title: "مفيش provider متظبط",
+      message: message || "ضيف مفتاح واحد على الأقل في .env، أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح.",
+    };
+  }
+
+  if (status === 504) {
+    return {
+      title: "القراءة خدت وقت أطول من المسموح",
+      message: message || "جرّب تاني، ولو بتتكرر شوف TOTAL_TIMEOUT_S في .env.",
+    };
+  }
+
+  if (status >= 500) {
+    return {
+      title: "خطأ في السيرفر",
+      message: message || "السيرفر رجّع خطأ. اللوج عنده التفاصيل.",
+      detail: detail ? JSON.stringify(detail, null, 2) : "",
+    };
+  }
+
+  return {
+    title: "الطلب ما نجحش",
+    message: message || `السيرفر رجّع ${status}.`,
+    detail: detail ? JSON.stringify(detail, null, 2) : "",
+  };
+}
+
+function showError(failure) {
+  $("error-title").textContent = failure.title || "القراءة ما تمّتش";
+  $("error-message").textContent = failure.message || "حصل خطأ غير متوقع.";
+
+  const items = $("error-items");
+  items.innerHTML = "";
+  if (failure.items && failure.items.length) {
+    failure.items.forEach((item) => {
+      const li = document.createElement("li");
+      li.textContent = item;
+      li.dir = "auto";
+      items.appendChild(li);
+    });
+    items.hidden = false;
+  } else {
+    items.hidden = true;
+  }
+
   const box = $("error-detail");
-  if (detail.providers || detail.details) {
-    box.querySelector("pre").textContent = JSON.stringify(detail.providers || detail.details, null, 2);
+  if (failure.detail) {
+    box.querySelector("pre").textContent = failure.detail;
     box.hidden = false;
   } else {
     box.hidden = true;
   }
+
   show("step-error", true);
+  $("error-title").focus();
 }
 
 /* ---------- العرض ---------- */
@@ -266,44 +521,67 @@ function badge(validation, confidence) {
     db_unavailable: ["missing", "القاعدة مش متاحة"],
   };
   const [cls, text] = map[validation.status] || ["missing", validation.status];
-  const confidenceText = confidence === "high" ? "متأكد" : "راجع";
-  return `<span class="badge ${cls}">${text}</span> <span class="badge ${confidence === "high" ? "ok" : "review"}">${confidenceText}</span>`;
+  const confidenceText = confidence === "high" ? "متأكد" : confidence === "low" ? "ثقة منخفضة" : "راجع";
+  const confidenceClass = confidence === "high" ? "ok" : confidence === "low" ? "low" : "review";
+  return `<span class="badge ${cls}">${text}</span> <span class="badge ${confidenceClass}">${confidenceText}</span>`;
 }
 
 function cell(value) {
-  return value ? escapeHtml(value) : '<span class="empty">—</span>';
+  return value ? escapeHtml(value) : '<span class="empty">-</span>';
 }
 
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[character]));
+/* جمع «قراءة» بالعربي: ١ قراءة، ٢ قراءتين، ٣-١٠ قراءات، وأكتر من كده قراءة */
+function readingsWord(count) {
+  const value = Number(count) || 0;
+  if (value === 1) return "قراءة واحدة";
+  if (value === 2) return "قراءتين";
+  if (value >= 3 && value <= 10) return "قراءات";
+  return "قراءة";
 }
 
 function render(result) {
-  const failed = result.providers.filter((provider) => !provider.ok);
-  $("provider-note").textContent = failed.length
-    ? `قراءة واحدة مش ردّت، النتيجة من ${result.stats.providers_ok} قراءات`
-    : `النتيجة من ${result.stats.providers_ok} قراءات متفقة`;
+  const providers = result.providers || [];
+  const failed = providers.filter((provider) => !provider.ok);
+  const note = [];
+  note.push(`النتيجة من ${ltr(result.stats.providers_ok)} ${readingsWord(result.stats.providers_ok)}`);
+  if (failed.length) note.push(`${ltr(failed.length)} ${readingsWord(failed.length)} مش ردّت`);
+  if (result.cached) note.push("فيه قراءة جاية من الكاش");
+  $("provider-note").innerHTML = `${note.join(" · ")}.`;
 
   const wrap = $("table-wrap");
   if (!result.medicines.length) {
     wrap.innerHTML = '<p class="hint">مفيش دوا اتفق عليه. كل السطور اللي اتقرت موجودة تحت في «مش مقروء».</p>';
   } else {
-    const head = `<tr><th>${FIELD_LABELS.name}</th>${FIELDS.slice(1).map((field) => `<th>${FIELD_LABELS[field]}</th>`).join("")}<th>التحقق</th><th></th></tr>`;
+    // عمود فاضي في كل السطور مش بيتعرض كعمود، بس بنقول تحت الجدول أي خانات
+    // مفيش فيها قراءة، عشان مفيش حاجة تختفي في الخفا.
+    const emptyFields = FIELDS.filter((field) => field !== "name"
+      && result.medicines.every((row) => !String(row[field] || "").trim()));
+    const shownFields = FIELDS.slice(1).filter((field) => !emptyFields.includes(field));
+    const emptyNote = $("table-empty-fields");
+    if (emptyFields.length) {
+      emptyNote.textContent = `الخانات دي مفيش فيها قراءة في الصفحة دي (مش موجودة أو مش مقروءة): ${emptyFields.map((field) => FIELD_LABELS[field]).join("، ")}.`;
+      emptyNote.hidden = false;
+    } else {
+      emptyNote.hidden = true;
+    }
+    const head = `<thead><tr><th>${FIELD_LABELS.name}</th>${shownFields.map((field) => `<th>${FIELD_LABELS[field]}</th>`).join("")}<th>التحقق</th><th></th></tr></thead>`;
     const rows = result.medicines.map((row, index) => {
       const candidates = (row.validation.candidates || [])
         .slice(0, 3)
-        .map((candidate) => `<li>${escapeHtml(candidate.name)} ${escapeHtml(candidate.strength || "")} · ${Math.round(candidate.score * 100)}%</li>`)
+        .map((candidate) => `<li>${escapeHtml(candidate.name)} ${escapeHtml(candidate.strength || "")} · ${ltr(Math.round(candidate.score * 100) + "%")}</li>`)
         .join("");
+      const readName = row.read_name && row.read_name !== row.name
+        ? `<div class="read-name">اتقرا: ${escapeHtml(row.read_name)}</div>`
+        : "";
+      const rowNote = row.note ? `<div class="row-note">${escapeHtml(row.note)}</div>` : "";
       return `<tr>
-        <td>${cell(row.name)}${candidates ? `<ul class="candidates">${candidates}</ul>` : ""}</td>
-        ${FIELDS.slice(1).map((field) => `<td>${cell(row[field])}</td>`).join("")}
-        <td>${badge(row.validation, row.confidence)}</td>
-        <td><button class="small" data-correct="${index}">صحّح</button></td>
+        <td data-label="${FIELD_LABELS.name}">${cell(row.name)}${readName}${candidates ? `<ul class="candidates">${candidates}</ul>` : ""}</td>
+        ${shownFields.map((field) => `<td data-label="${FIELD_LABELS[field]}">${cell(row[field])}</td>`).join("")}
+        <td data-label="التحقق">${badge(row.validation, row.confidence)}${rowNote}</td>
+        <td class="actions"><button class="small" type="button" data-correct="${index}">صحّح</button></td>
       </tr>`;
     }).join("");
-    wrap.innerHTML = `<table>${head}${rows}</table>`;
+    wrap.innerHTML = `<table>${head}<tbody>${rows}</tbody></table>`;
     wrap.querySelectorAll("[data-correct]").forEach((button) => {
       button.addEventListener("click", () => openCorrection(Number(button.dataset.correct)));
     });
@@ -316,10 +594,10 @@ function render(result) {
   }
   result.unclear.forEach((item) => {
     const readings = Object.entries(item.readings || {})
-      .map(([provider, value]) => `${escapeHtml(provider)}: ${escapeHtml(value || "—")}`)
+      .map(([provider, value]) => `${escapeHtml(provider)}: ${escapeHtml(value || "-")}`)
       .join(" · ");
     const li = document.createElement("li");
-    li.innerHTML = `<div class="text">${escapeHtml(item.text)}</div>
+    li.innerHTML = `<div class="text" dir="auto">${escapeHtml(item.text)}</div>
       <div class="reason">${escapeHtml(item.reason)}</div>
       ${readings ? `<div class="readings">${readings}</div>` : ""}`;
     unclearList.appendChild(li);
@@ -337,13 +615,27 @@ function render(result) {
     feedbackList.appendChild(li);
   });
 
+
+  const providerList = $("provider-list");
+  providerList.innerHTML = "";
+  providers.forEach((provider) => {
+    const li = document.createElement("li");
+    const kind = provider.ok ? "" : ` · ${ERROR_KIND_LABELS[provider.error_kind] || ERROR_KIND_LABELS.unknown}`;
+    li.innerHTML = `<span class="name">${ltr(provider.name)}</span>
+      <span class="meta">${provider.ok ? "ردّ" : "فشل"}${kind} · ${ltr(provider.latency_ms + " ms")}</span>
+      ${provider.error ? `<div class="reason">${escapeHtml(provider.error)}</div>` : ""}`;
+    providerList.appendChild(li);
+  });
+
+  $("result-notes").textContent = (result.notes || []).join(" / ");
+
   const rawBox = $("raw-replies");
   rawBox.innerHTML = "";
   const rawEntries = Object.entries(result.raw_replies || {});
   show("raw-empty", rawEntries.length === 0);
   rawEntries.forEach(([provider, text]) => {
     const details = document.createElement("details");
-    details.innerHTML = `<summary>رد ${escapeHtml(provider)} الخام</summary><pre>${escapeHtml(text)}</pre>`;
+    details.innerHTML = `<summary>رد ${escapeHtml(provider)} الخام</summary><pre dir="ltr">${escapeHtml(text)}</pre>`;
     rawBox.appendChild(details);
   });
 }
@@ -382,28 +674,33 @@ async function saveCorrection() {
     corrected_result: {
       medicines: medicines.map((row) => Object.fromEntries(FIELDS.map((field) => [field, row[field] || ""]))),
       unclear: state.result.unclear.map((item) => item.text),
-      notes: state.result.notes.join(" / "),
+      notes: (state.result.notes || []).join(" / "),
     },
     consent: $("consent").value,
   };
 
   const status = $("correction-status");
+  const button = $("save-correction");
   status.textContent = "بنحفظ…";
+  button.disabled = true;
   try {
     const response = await fetch("/api/v1/corrections", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const body = await response.json();
+    const body = await readJson(response);
     if (!response.ok) {
-      status.textContent = body.detail?.message || "التصحيح ما اتحفظش";
+      const detail = body && body.detail;
+      status.textContent = (detail && (detail.message || detail)) || "التصحيح ما اتحفظش. جرّب تاني.";
       return;
     }
-    status.textContent = `اتحفظ ${body.id} · عدد الفروق: ${body.diff.length}`;
+    status.innerHTML = `اتحفظ ${ltr(body.id)} · عدد الفروق: ${ltr(body.diff.length)}`;
     show("step-correct", false);
   } catch (error) {
-    status.textContent = "مش قادرين نوصل للسيرفر";
+    status.textContent = "مش قادرين نوصل للسيرفر. التصحيح ما اتحفظش.";
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -424,15 +721,21 @@ $("drop").addEventListener("drop", (event) => {
 $("read-btn").addEventListener("click", () => runRead(false));
 $("quality-continue").addEventListener("click", () => runRead(true));
 $("quality-retry").addEventListener("click", () => $("file").click());
-$("retry-btn").addEventListener("click", () => runRead(true));
+$("retry-btn").addEventListener("click", () => runRead(state.lastAllowLowQuality));
+$("cancel-btn").addEventListener("click", () => {
+  if (state.controller) state.controller.abort();
+});
+$("error-reset").addEventListener("click", () => $("file").click());
 $("reset-btn").addEventListener("click", () => {
   state.file = null;
   state.prepared = null;
+  state.result = null;
+  resetSteps();
   show("preview-wrap", false);
-  show("step-result", false);
-  show("step-quality", false);
-  show("step-correct", false);
+  setError("");
   $("file").value = "";
 });
 $("save-correction").addEventListener("click", saveCorrection);
 $("cancel-correction").addEventListener("click", () => show("step-correct", false));
+
+loadHealth();

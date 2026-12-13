@@ -1,0 +1,18 @@
+{
+  "version": "v2",
+  "calibrated": "2026-12-13",
+  "notes": "المصدر الوحيد لحدود فحص وضوء الصورة. الباك اند بيقراه، والواجهة بتاخده منه عبر /api/v1/health. أي تغيير هنا بيمشي على الاتنين.",
+  "blocking": {
+    "ink_contrast_min": 45.0,
+    "ink_ratio_min": 0.004,
+    "paper_luma_min": 100.0,
+    "paper_luma_max": 246.0,
+    "clipped_bright_max": 0.24,
+    "blur_min": 80.0
+  },
+  "advisory": {
+    "blur_soft_max": 125.0,
+    "ink_contrast_soft_min": 60.0,
+    "glare_max": 0.05
+  }
+}

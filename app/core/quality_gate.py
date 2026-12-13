@@ -46,7 +46,7 @@ from PIL import Image, ImageFilter, ImageStat
 
 # جذر المشروع: app/core/quality_gate.py → app/core → app → root
 BASE_DIR = Path(__file__).resolve().parents[2]
-CONFIG_PATH = BASE_DIR / "data" / "quality_gate.json"
+CONFIG_PATH = BASE_DIR / "app" / "data" / "quality_gate.json"
 
 _QUALITY_SIDE = 800
 _LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)

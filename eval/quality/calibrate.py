@@ -35,7 +35,7 @@ from eval.quality import degrade  # noqa: E402
 
 QUALITY_DIR = Path(__file__).resolve().parent
 IMAGES_DIR = QUALITY_DIR / "images"
-CONFIG_PATH = BASE_DIR / "data" / "quality_gate.json"
+CONFIG_PATH = BASE_DIR / "app" / "data" / "quality_gate.json"
 REPORT_PATH = QUALITY_DIR / "report.md"
 SOURCES_PATH = QUALITY_DIR / "sources.json"
 
@@ -350,7 +350,11 @@ def main() -> int:
 
     if not args.check:
         payload = {
-            "version": 2,
+            "version": "v2",
+            "notes": (
+                "المصدر الوحيد لحدود فحص وضوء الصورة. الباك اند بيقراه، والواجهة "
+                "بتاخده منه عبر /api/v1/health. بيتولد من eval/quality/calibrate.py."
+            ),
             "calibrated_at": _today(),
             "generator": "eval/quality/calibrate.py",
             "dataset": {
@@ -371,8 +375,15 @@ def main() -> int:
             "targets": TARGETS,
         }
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        existing = {}
+        if CONFIG_PATH.exists():
+            try:
+                existing = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            except ValueError:
+                existing = {}
+        existing.update(payload)
         CONFIG_PATH.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         REPORT_PATH.write_text(render_report(rows, thresholds, evidence, summary), encoding="utf-8")
         print(f"wrote {CONFIG_PATH.relative_to(BASE_DIR)} and {REPORT_PATH.relative_to(BASE_DIR)}")

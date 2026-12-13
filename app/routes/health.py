@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from app.core.image import quality_gate
+
 router = APIRouter(tags=["health"])
 
 
@@ -35,6 +37,11 @@ async def health(request: Request):
             "total_timeout_s": settings.total_timeout_s,
             "image_max_mb": settings.image_max_mb,
             "image_max_side": settings.image_max_side,
+        },
+        "quality_gate": {
+            "version": quality_gate().get("version"),
+            "blocking": quality_gate()["blocking"],
+            "advisory": quality_gate()["advisory"],
         },
         "privacy": {
             "store_raw": settings.store_raw,

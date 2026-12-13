@@ -18,7 +18,7 @@ from app.contract import ContractError, parse_reading
 from app.core.cache import Cache
 from app.core.consensus import ProviderAnswer, UnclearItem, compare, confidence_for
 from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_examples
-from app.core.image import ImageRejected, prepare_image, quality_report
+from app.core.image import ImageRejected, prepare_image, quality_gate, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
 from app.core.rerank import decide as rerank_decide
 from app.core.feedback import build_feedback
@@ -172,6 +172,7 @@ async def read_prescription(
                 "message": "الصورة مش واضحة، صوّر تاني في نور أحسن",
                 "warnings": quality.warnings,
                 "metrics": quality.metrics,
+                "gate_version": quality_gate().get("version"),
                 "can_continue": True,
             },
         )

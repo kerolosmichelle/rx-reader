@@ -19,7 +19,7 @@ from app.core import quality_gate  # noqa: E402
 from eval.quality import degrade  # noqa: E402
 
 IMAGES = sorted((BASE_DIR / "eval" / "images").glob("*.jpg"))
-CONFIG = BASE_DIR / "data" / "quality_gate.json"
+CONFIG = BASE_DIR / "app" / "data" / "quality_gate.json"
 
 
 def test_config_exists_and_is_complete():
@@ -98,3 +98,19 @@ def test_old_contrast_metric_would_have_rejected_the_same_image():
     metrics = quality_gate.measure(IMAGES[0].read_bytes())
     assert metrics["contrast"] < 40
     assert metrics["ink_contrast"] > 45
+
+
+def test_eval_gate_agrees_with_the_runtime_gate():
+    """البوابة اللي التقييم بيستخدمها واللي التطبيق بيستخدمها لازم يقولوا نفس الحاجة."""
+    from app.core import image as runtime_image
+
+    if not IMAGES:
+        pytest.skip("مجموعة الصور مش موجودة")
+    disagreements = []
+    for path in IMAGES[:30]:
+        data = path.read_bytes()
+        mine = quality_gate.quality_report(data)
+        theirs = runtime_image.quality_report(runtime_image.prepare_image(data).data)
+        if mine.passed != theirs.passed:
+            disagreements.append((path.name, mine.passed, theirs.passed))
+    assert disagreements == []

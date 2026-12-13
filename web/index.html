@@ -10,8 +10,25 @@
 </head>
 <body>
 <header>
-  <h1>روشتي</h1>
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="7.5" width="19" height="9" rx="4.5" />
+        <path d="M12 7.5v9" />
+        <path d="M5.6 10.4h3.2M7.2 8.8v3.2" />
+      </svg>
+    </span>
+    <div>
+      <h1>روشتي</h1>
+      <p class="sub">قارئ روشتات — نقل الكتابة، مش تشخيص</p>
+    </div>
+  </div>
   <p class="tagline">بيقرا الروشتة وينقلها. مش بيعالج ومش بينصح، واللي مش واضح بيتكتب في صندوق «مش مقروء».</p>
+  <div class="chips">
+    <span class="chip">بيشتغل على جهازك</span>
+    <span class="chip">قراءتين لازم يتفقوا</span>
+    <span class="chip">مراجعة للصيدلي في الآخر</span>
+  </div>
 </header>
 
 <main>
@@ -21,6 +38,13 @@
     <h2>١. ارفع صورة الروشتة</h2>
     <label class="drop" id="drop">
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
+      <span class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 16.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5" />
+          <path d="M12 15V3.5" />
+          <path d="M7.5 8 12 3.5 16.5 8" />
+        </svg>
+      </span>
       <span class="drop-title">اختار صورة أو صوّر بالكاميرا</span>
       <span class="drop-hint">صورة واحدة بس · <span dir="ltr">JPEG / PNG / WebP</span> · أقل من ١٠ ميجا</span>
     </label>

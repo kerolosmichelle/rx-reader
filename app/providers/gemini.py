@@ -1,4 +1,16 @@
-"""Google Gemini API: صورة inline كـ base64 ونفس الـ prompt (القسم 4)."""
+"""Google Gemini API: صورة inline كـ base64 ونفس الـ prompt (القسم 4).
+
+الفرق الوحيد عن الـ prompt المشترك: بنطلب من Gemini JSON mode
+(`generationConfig.responseMimeType = application/json`)، عشان الرد يبقى JSON
+صح بالبناء مش بالرجاء. Gemini ساعتها بيرجّع JSON عريان من غير علامات
+RX_BEGIN/RX_END، والبارس بيقبل الشكلين.
+
+مش بنبعت responseSchema: شكل الـ schema في الـ API اتغير (responseSchema
+بالـ OpenAPI dialect مقابل responseJsonSchema بالـ JSON Schema)، ومفتاح
+حقيقي مش متاح هنا نجرب عليه، فبنبعت الـ mime type بس — وهو اللي بيضمن JSON
+صالح. ولو نسخة الـ API ما قبلتش المفتاح ده، بنعيد المحاولة مرة واحدة من غيره
+بدل ما الـ provider يقع كله.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +30,8 @@ class GeminiProvider(Provider):
         self.api_key = api_key.strip()
         self.model = model
         self.quota_hits = 0
+        # بيتسجل لو الـ API رفض JSON mode، عشان يبان في التشخيص
+        self.json_mode_rejected = False
 
     def configured(self) -> bool:
         return bool(self.api_key)
@@ -44,15 +58,26 @@ class GeminiProvider(Provider):
                 }
             }
         )
+        headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+        url = ENDPOINT.format(model=self.model)
         body: dict[str, Any] = {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": 1500},
+            "generationConfig": {
+                "temperature": 0,
+                "maxOutputTokens": 1500,
+                "responseMimeType": "application/json",
+            },
         }
-        status, payload, error, kind = await self._post(
-            ENDPOINT.format(model=self.model),
-            body,
-            {"x-goog-api-key": self.api_key, "Content-Type": "application/json"},
-        )
+        status, payload, error, kind = await self._post(url, body, headers)
+
+        # لو الـ API رفض الإعداد نفسه (مش الطلب)، نجرّب مرة واحدة من غير JSON mode
+        if error and status == 400 and (
+            "responseMimeType" in error or "generationConfig" in error
+        ):
+            self.json_mode_rejected = True
+            body["generationConfig"] = {"temperature": 0, "maxOutputTokens": 1500}
+            status, payload, error, kind = await self._post(url, body, headers)
+
         if error:
             if kind == ErrorKind.QUOTA:
                 self.quota_hits += 1

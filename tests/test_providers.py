@@ -127,3 +127,67 @@ def test_groq_without_a_key_fails_clearly_and_calls_nothing():
     assert provider.configured() is False
     result = asyncio.run(provider.read(b"img", "p", []))
     assert not result.ok and result.error_kind == "key"
+
+
+# --- Gemini: JSON mode، ومن غيره لو الـ API رفضه ---
+
+import json as _json  # noqa: E402
+
+from app.providers.gemini import GeminiProvider  # noqa: E402
+
+GEMINI_REPLY = {
+    "candidates": [
+        {"content": {"parts": [{"text": '{"medicines":[],"unclear":["x?"],"notes":""}'}]}}
+    ]
+}
+
+
+def test_gemini_asks_for_json_mode():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    seen: list[dict] = []
+
+    async def fake_post(url, json_body, headers):
+        seen.append(json_body)
+        return 200, GEMINI_REPLY, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert result.ok
+    config = seen[0]["generationConfig"]
+    assert config["responseMimeType"] == "application/json"
+    assert config["temperature"] == 0
+    # مفيش responseSchema: شكل الـ schema متغير ومش متجرب على مفتاح حقيقي
+    assert "responseSchema" not in config and "responseJsonSchema" not in config
+    assert provider.json_mode_rejected is False
+
+
+def test_gemini_retries_without_json_mode_when_the_api_rejects_it():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    bodies: list[dict] = []
+
+    async def fake_post(url, json_body, headers):
+        bodies.append(_json.loads(_json.dumps(json_body)))
+        if "responseMimeType" in json_body["generationConfig"]:
+            return 400, None, "HTTP 400: Unknown name responseMimeType", "request"
+        return 200, GEMINI_REPLY, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert result.ok
+    assert len(bodies) == 2
+    assert "responseMimeType" not in bodies[1]["generationConfig"]
+    assert provider.json_mode_rejected is True
+
+
+def test_gemini_does_not_retry_a_plain_bad_request():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    calls = []
+
+    async def fake_post(url, json_body, headers):
+        calls.append(1)
+        return 400, None, "HTTP 400: API key not valid", "request"
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert not result.ok and result.error_kind == "request"
+    assert len(calls) == 1

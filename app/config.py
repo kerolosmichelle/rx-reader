@@ -75,6 +75,9 @@ class Settings:
     prompt_version: str = "reader_v4"
     max_examples: int = 3
     consensus_min: int = 2
+    # قراءة واحدة فقط: افتراضيًا كل سطر بيروح unclear. لو اتفعّل، السطور
+    # بتظهر بثقة low وبتحتاج مراجعة بشرية. القرار ده للمشغّل، مش للنظام.
+    allow_single_provider: bool = False
     request_timeout_s: int = 60
     total_timeout_s: int = 90
     image_max_mb: int = 10
@@ -114,6 +117,7 @@ def load_settings() -> Settings:
         prompt_version=_str("PROMPT_VERSION", "reader_v4"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),
+        allow_single_provider=_bool("ALLOW_SINGLE_PROVIDER", False),
         request_timeout_s=_int("REQUEST_TIMEOUT_S", 60),
         total_timeout_s=_int("TOTAL_TIMEOUT_S", 90),
         image_max_mb=_int("IMAGE_MAX_MB", 10),

@@ -27,6 +27,10 @@ logger = logging.getLogger("roshtaty.read")
 
 router = APIRouter(tags=["read"])
 
+# الصورة بتتقرا في قطع: من غير كده `await image.read()` بيحمّل أي حجم في
+# الذاكرة قبل ما حد يبص على الحجم.
+_UPLOAD_CHUNK = 256 * 1024
+
 _ERROR_MESSAGES = {
     "quota": "حد الاستخدام اليومي خلص في الخدمات اللي بنقرا بيها",
     "network": "مشكلة في الشبكة",
@@ -61,6 +65,26 @@ def _summarise_failure(answers: list[ProviderAnswer]) -> str:
     if all(kind == "network" for kind in kinds):
         return _ERROR_MESSAGES["network"]
     return _ERROR_MESSAGES["service"]
+
+
+async def _read_upload(upload: UploadFile, max_bytes: int) -> bytes:
+    """بيقرا الصورة في قطع، وبيوقف أول ما تعدّي الحد."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ImageRejected(
+                "too_large",
+                f"الملف أكبر من {max_bytes // (1024 * 1024)} ميجا. "
+                "صغّر الصورة أو صوّرها بجودة أقل.",
+                {"bytes": total, "max_mb": max_bytes // (1024 * 1024)},
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 async def _ask_one(
@@ -153,12 +177,14 @@ async def read_prescription(
     store = request.app.state.store
     cache: Cache = request.app.state.cache
 
-    raw = await image.read()
+    max_bytes = settings.image_max_mb * 1024 * 1024
     try:
+        raw = await _read_upload(image, max_bytes)
         prepared = prepare_image(raw, settings.image_max_side, settings.image_max_mb)
     except ImageRejected as exc:
         raise HTTPException(
-            status_code=422,
+            # 413 لل حجم بس: ده مش رفض لجودة الصورة، والمستخدم لازم يفرّق
+            status_code=413 if exc.code == "too_large" else 422,
             detail={"code": exc.code, "message": exc.message, "details": exc.details},
         ) from exc
 

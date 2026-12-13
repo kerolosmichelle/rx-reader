@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, load_settings
@@ -69,6 +69,38 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Roshtaty v2", version="0.1.0", lifespan=lifespan)
+
+# مساحة زيادة فوق الصورة نفسها (حدود multipart والحقول التانية)
+UPLOAD_OVERHEAD_BYTES = 2 * 1024 * 1024
+
+
+@app.middleware("http")
+async def reject_oversized_uploads(request, call_next):
+    """بيرفض الرفع الكبير قبل ما الجسم يتقرا خالص.
+
+    فحص الحجم جوّه الـ handler كان متأخر: الـ body بيتفكك قبلها وبيتكتب في
+    ملف مؤقت على الديسك. الفحص هنا بيعتمد على Content-Length، والقراءة
+    المقطعة في /api/v1/read هي الخط التاني لو الطلب جاي من غير الطول ده.
+    """
+    if request.url.path == "/api/v1/read":
+        settings = getattr(request.app.state, "settings", None) or load_settings()
+        limit = settings.image_max_mb * 1024 * 1024 + UPLOAD_OVERHEAD_BYTES
+        declared = request.headers.get("content-length") or ""
+        if declared.isdigit() and int(declared) > limit:
+            return JSONResponse(
+                status_code=413,
+                content={
+                    "detail": {
+                        "code": "too_large",
+                        "message": (
+                            f"الملف أكبر من {settings.image_max_mb} ميجا. "
+                            "صغّر الصورة أو صوّرها بجودة أقل."
+                        ),
+                        "details": {"bytes": int(declared), "max_mb": settings.image_max_mb},
+                    }
+                },
+            )
+    return await call_next(request)
 
 app.include_router(read.router)
 app.include_router(corrections.router)

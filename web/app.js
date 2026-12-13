@@ -654,17 +654,77 @@ function showError(failure) {
 
 /* ---------- العرض ---------- */
 
+const FORM_LABELS = {
+  Tab: "أقراص",
+  Cap: "كبسول",
+  Syr: "شراب",
+  Susp: "معلق",
+  Oint: "مرهم",
+  Creme: "كريم",
+  Drops: "قطرة",
+  Inj: "حقن",
+  Supp: "لبوس",
+  Inh: "استنشاق",
+};
+
+function formText(code) {
+  const value = String(code || "").trim();
+  if (!value) return "";
+  const label = FORM_LABELS[value];
+  return label ? `${value} (${label})` : value;
+}
+
+/* الحالة «review» بقت حالة متكررة بعد تشديد المطابقة: الاسم طابق القاعدة،
+   بس التركيز أو الشكل أو تفصيل في الاسم مختلف. بتتعرض كسطر للمراجعة مع
+   المكتوب والمنتج المقترح جنب بعض، مش كرسالة خطأ. */
+function reviewBox(validation) {
+  const written = [];
+  const strength = validation.strength || {};
+  if (strength.value !== null && strength.value !== undefined && String(strength.value).trim() !== "") {
+    written.push(`${strength.value} ${strength.unit || ""}`.trim());
+  }
+  const form = validation.form || {};
+  if (form.written) written.push(formText(form.written));
+
+  const product = validation.product || null;
+  const suggestion = product
+    ? [product.name, product.strength ? product.strength : "", product.form ? formText(product.form) : ""]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  const why = (validation.downgrades || []).filter(Boolean);
+  const whyText = why.length ? why.join(" · ") : (validation.note || "");
+
+  const rows = [];
+  if (written.length) {
+    rows.push(`<div class="review-line"><span class="review-label">المكتوب:</span> <span>${escapeHtml(written.join(" · "))}</span></div>`);
+  }
+  if (suggestion) {
+    rows.push(`<div class="review-line"><span class="review-label">المنتج في القاعدة:</span> <span>${escapeHtml(suggestion)}</span></div>`);
+  }
+  if (whyText) {
+    rows.push(`<div class="review-why">${escapeHtml(whyText)}</div>`);
+  }
+  return `<div class="review-box"><div class="review-title">راجع الاسم</div>${rows.join("")}</div>`;
+}
+
 function badge(validation, confidence) {
+  const status = (validation && validation.status) || "unknown";
   const map = {
-    in_db: ["ok", "موجود في القاعدة"],
-    review: ["review", "محتاج مراجعة"],
+    in_db: ["ok", "مطابق في القاعدة"],
+    review: ["review", "راجع الاسم"],
     not_in_db: ["missing", "مش موجود في القاعدة"],
     reading_error: ["low", "خطأ قراءة"],
     db_unavailable: ["missing", "القاعدة مش متاحة"],
   };
-  const [cls, text] = map[validation.status] || ["missing", validation.status];
-  const confidenceText = confidence === "high" ? "متأكد" : confidence === "low" ? "ثقة منخفضة" : "راجع";
-  const confidenceClass = confidence === "high" ? "ok" : confidence === "low" ? "low" : "review";
+  const [cls, text] = map[status] || ["missing", `حالة غير معروفة: ${status}`];
+  const confidenceMap = {
+    high: ["ok", "متأكد"],
+    medium: ["review", "ثقة متوسطة"],
+    low: ["low", "ثقة منخفضة"],
+  };
+  const [confidenceClass, confidenceText] = confidenceMap[confidence] || ["review", "راجع"];
   return `<span class="badge ${cls}">${text}</span> <span class="badge ${confidenceClass}">${confidenceText}</span>`;
 }
 
@@ -688,6 +748,8 @@ function render(result) {
   note.push(`النتيجة من ${ltr(result.stats.providers_ok)} ${readingsWord(result.stats.providers_ok)}`);
   if (failed.length) note.push(`${ltr(failed.length)} ${readingsWord(failed.length)} مش ردّت`);
   if (result.cached) note.push("فيه قراءة جاية من الكاش");
+  const reviewCount = result.medicines.filter((row) => (row.validation || {}).status === "review").length;
+  if (reviewCount) note.push(`${ltr(reviewCount)} ${reviewCount === 1 ? "سطر محتاج" : "سطور محتاجة"} مراجعة`);
   $("provider-note").innerHTML = `${note.join(" · ")}.`;
 
   const wrap = $("table-wrap");
@@ -708,20 +770,32 @@ function render(result) {
     }
     const head = `<thead><tr><th>${FIELD_LABELS.name}</th>${shownFields.map((field) => `<th>${FIELD_LABELS[field]}</th>`).join("")}<th>التحقق</th><th></th></tr></thead>`;
     const rows = result.medicines.map((row, index) => {
-      const candidates = (row.validation.candidates || [])
+      const validation = row.validation || {};
+      const isReview = validation.status === "review";
+      // في حالة «راجع الاسم» مش بنحط قايمة المرشحين تحت الاسم: صندوق المراجعة
+      // بيقول المنتج اللي في القاعدة والسبب، ومرشح تاني بتركيز مختلف (KETOFAN
+      // 200 SR لسطر 50 mg Supp) بيلخبط بدل ما يساعد.
+      const candidates = isReview ? "" : (validation.candidates || [])
         .slice(0, 3)
         .map((candidate) => `<li>${escapeHtml(candidate.name)} ${escapeHtml(candidate.strength || "")} · ${ltr(Math.round(candidate.score * 100) + "%")}</li>`)
         .join("");
+      const review = isReview ? reviewBox(validation) : "";
       const readName = row.read_name && row.read_name !== row.name
         ? `<div class="read-name">اتقرا: ${escapeHtml(row.read_name)}</div>`
         : "";
       const rowNote = row.note ? `<div class="row-note">${escapeHtml(row.note)}</div>` : "";
-      return `<tr>
+      const mainRow = `<tr>
         <td data-label="${FIELD_LABELS.name}">${cell(row.name)}${readName}${candidates ? `<ul class="candidates">${candidates}</ul>` : ""}</td>
         ${shownFields.map((field) => `<td data-label="${FIELD_LABELS[field]}">${cell(row[field])}</td>`).join("")}
-        <td data-label="التحقق">${badge(row.validation, row.confidence)}${rowNote}</td>
+        <td data-label="التحقق">${badge(validation, row.confidence)}${isReview ? "" : rowNote}</td>
         <td class="actions"><button class="small" type="button" data-correct="${index}">صحّح</button></td>
       </tr>`;
+      // صندوق المراجعة بياخد سطر كامل تحت السطر، عشان المكتوب والمنتج والسبب
+      // يبانوا جنب بعض في عرض مقروء بدل ما يتزنقوا في عمود ضيق.
+      const reviewRow = isReview
+        ? `<tr class="review-row"><td colspan="${2 + shownFields.length}">${review}</td></tr>`
+        : "";
+      return mainRow + reviewRow;
     }).join("");
     wrap.innerHTML = `<table>${head}<tbody>${rows}</tbody></table>`;
     wrap.querySelectorAll("[data-correct]").forEach((button) => {
@@ -740,7 +814,7 @@ function render(result) {
       .join(" · ");
     const li = document.createElement("li");
     li.innerHTML = `<div class="text" dir="auto">${escapeHtml(item.text)}</div>
-      <div class="reason">${escapeHtml(item.reason)}</div>
+      <div class="reason"><span class="reason-label">السبب:</span> ${escapeHtml(item.reason)}</div>
       ${readings ? `<div class="readings">${readings}</div>` : ""}`;
     unclearList.appendChild(li);
   });

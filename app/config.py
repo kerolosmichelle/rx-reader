@@ -72,7 +72,7 @@ class Settings:
     db_rerank: bool = True
 
     # behaviour
-    prompt_version: str = "reader_v3"
+    prompt_version: str = "reader_v4"
     max_examples: int = 3
     consensus_min: int = 2
     request_timeout_s: int = 60
@@ -111,7 +111,7 @@ def load_settings() -> Settings:
         groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
         providers=_csv("PROVIDERS"),
         db_rerank=_bool("DB_RERANK", True),
-        prompt_version=_str("PROMPT_VERSION", "reader_v3"),
+        prompt_version=_str("PROMPT_VERSION", "reader_v4"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),
         request_timeout_s=_int("REQUEST_TIMEOUT_S", 60),

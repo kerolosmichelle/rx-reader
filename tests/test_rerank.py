@@ -47,7 +47,7 @@ def test_candidate_found_and_chosen(client):
     row = body["medicines"][0]
     # الاسم من القاعدة، والمقروء لسه موجود ومش متغير في الخفا
     assert row["read_name"] == "Panadl"
-    assert row["name"] == "Panadol 500 mg"
+    assert row["name"] == "Panadol 500 mg Tablet"
     assert "القاعدة" in row["note"] and "Panadl" in row["note"]
     assert row["validation"]["status"] == "in_db"
     assert body["stats"]["rerank"]["asked"] == 1
@@ -61,7 +61,7 @@ def test_no_confirmation_still_lands_on_the_closest_real_product(client):
     assert response.status_code == 200
     body = response.json()
     row = body["medicines"][0]
-    assert row["name"] == "Panadol 500 mg"      # منتج حقيقي من القاعدة
+    assert row["name"] == "Panadol 500 mg Tablet"      # صف القاعدة كامل
     assert row["read_name"] == "Panadl"          # اللي اتقرا لسه ظاهر
     assert "أقرب منتج في القاعدة" in row["note"]  # ومكتوب صريح إنه مش تأكيد
     assert row["confidence"] == "low"
@@ -78,7 +78,7 @@ def test_answer_outside_the_candidate_list_never_becomes_the_name(client):
     row = body["medicines"][0]
     # اللي برّه القايمة مرفوض، والاسم بيرجع لأقرب منتج في القاعدة مش للمخترع
     assert row["name"] != "Amoxicillin 500 mg"
-    assert row["name"] == "Panadol 500 mg"
+    assert row["name"] == "Panadol 500 mg Tablet"
     assert row["read_name"] == "Panadl"
     assert body["stats"]["rerank"]["accepted"] == 0
     assert body["stats"]["rerank"]["rejected"] == 1

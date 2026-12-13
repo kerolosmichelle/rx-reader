@@ -15,8 +15,8 @@ def db():
 
 def test_output_is_the_database_product_string_not_the_handwritten_form(db):
     validation = validate_medicine("Panadol", "500 mg", "Tab", db)
-    # القاعدة عندها صف اسمه "Panadol 500 mg"، فده اللي بيتعرض
-    assert display_name("Panadol", validation) == "Panadol 500 mg"
+    # سطر العرض هو صف القاعدة: الاسم + التركيز + الشكل بكلام الجدول
+    assert display_name("Panadol", validation) == "Panadol 500 mg Tablet"
 
 
 def test_the_written_number_picks_the_strength_row(db):
@@ -28,8 +28,8 @@ def test_the_written_number_picks_the_strength_row(db):
     assert first["product"]["product_id"] != second["product"]["product_id"]
     assert first["product"]["strength"].upper().replace(" ", "") == "1GM"
     assert second["product"]["strength"].upper().replace(" ", "") == "375MG"
-    # والاسم المعروض هو نص القاعدة زي ما هو
-    assert display_name("Augmentin", first) == first["product"]["name"]
+    # وسطر العرض هو صف القاعدة اللي الرقم اختاره، بكلام الجدول
+    assert display_name("Augmentin", first) == "Augmentin 1GM Tablet"
 
 
 def test_unreadable_strength_abstains_instead_of_picking_one(db):
@@ -38,7 +38,7 @@ def test_unreadable_strength_abstains_instead_of_picking_one(db):
     assert "مش بنختار تركيز" in validation["note"]
     # الاسم من غير تركيز: مش بننسب له رقم مش مقروء
     shown = display_name("Augmentin", validation)
-    assert shown == "Augmentin"
+    assert shown == "Augmentin Tablet"
 
 
 def test_a_number_that_matches_no_row_also_abstains(db):

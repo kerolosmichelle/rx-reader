@@ -77,6 +77,7 @@ class Settings:
     meds_db_path: Path = BASE_DIR / "app" / "data" / "medicines.db"
     examples_dir: Path = BASE_DIR / "app" / "data" / "examples"
     cache_dir: Path = BASE_DIR / "cache"
+    cache_enabled: bool = False
     sessions_dir: Path = BASE_DIR / "app" / "data" / "sessions"
     store_raw: bool = False
     delete_image_after: bool = True
@@ -114,6 +115,7 @@ def load_settings() -> Settings:
         meds_db_path=_path("MEDS_DB_PATH", "app/data/medicines.db"),
         examples_dir=_path("EXAMPLES_DIR", "app/data/examples"),
         cache_dir=_path("CACHE_DIR", "cache"),
+        cache_enabled=_bool("CACHE_ENABLED", False),
         sessions_dir=_path("SESSIONS_DIR", "app/data/sessions"),
         store_raw=_bool("STORE_RAW", False),
         delete_image_after=_bool("DELETE_IMAGE_AFTER", True),

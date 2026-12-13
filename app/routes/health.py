@@ -45,6 +45,7 @@ async def health(request: Request):
         },
         "privacy": {
             "store_raw": settings.store_raw,
+            "cache_enabled": settings.cache_enabled,
             "delete_image_after": settings.delete_image_after,
         },
     }

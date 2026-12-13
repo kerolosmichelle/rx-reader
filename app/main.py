@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
         logger.error("%s", exc)
 
     app.state.store = ExampleStore(settings.examples_dir)
-    app.state.cache = Cache(settings.cache_dir, enabled=True)
+    app.state.cache = Cache(settings.cache_dir, enabled=settings.cache_enabled)
     settings.sessions_dir.mkdir(parents=True, exist_ok=True)
 
     yield

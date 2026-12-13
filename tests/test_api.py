@@ -70,6 +70,17 @@ def test_second_identical_upload_comes_from_cache(post_image):
     assert second.json()["medicines"] == first.json()["medicines"]
 
 
+def test_cache_can_be_disabled_for_unconsented_prescriptions(client, tmp_path):
+    with client("agree", cache_enabled="false") as api:
+        image = make_image()
+        first = api.post("/api/v1/read", files={"image": ("rx.png", image, "image/png")})
+        second = api.post("/api/v1/read", files={"image": ("rx.png", image, "image/png")})
+
+        assert first.status_code == second.status_code == 200
+        assert first.json()["cached"] is second.json()["cached"] is False
+        assert list((tmp_path / "cache").glob("*.json")) == []
+
+
 def test_correction_is_stored_with_a_diff(client):
     with client("agree") as api:
         read = api.post("/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")})
@@ -148,6 +159,7 @@ def test_health_reports_mock_mode_and_database(client):
         assert body["database"]["available"] is True
         assert body["database"]["products"] > 10
         assert len(body["providers"]) == 3
+        assert body["privacy"]["cache_enabled"] is True
 
 
 def test_no_provider_configured_returns_clear_503(client):

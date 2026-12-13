@@ -419,7 +419,14 @@ def parse_strength(text: str) -> StrengthCheck:
         unit = f"{unit}/{match.group(3) or ''}{match.group(4)}".lower()
     if value <= 0:
         return StrengthCheck(value=value, unit=unit, ok=False, note="تركيز صفر: خطأ قراءة")
-    mg_equivalent = value * 1000 if unit in {"g", "gm"} else value
+    # التحويل للمليجرام قبل المقارنة: 20001 mcg = 20 مجم (منطقي)، و25000000
+    # mcg = 25 جرام (خطأ قراءة). قبل كده الـ mcg كان بيتقارن بالرقم زي ما هو.
+    if unit in {"g", "gm"}:
+        mg_equivalent = value * 1000
+    elif unit == "mcg":
+        mg_equivalent = value / 1000
+    else:
+        mg_equivalent = value
     if unit in {"mg", "g", "gm", "mcg"} and mg_equivalent > MAX_SANE_STRENGTH_MG:
         return StrengthCheck(value=value, unit=unit, ok=False, note="التركيز رقم مش منطقي: خطأ قراءة")
     return StrengthCheck(value=value, unit=unit, ok=True, note="")

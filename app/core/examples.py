@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,9 @@ class ExampleStore:
     def __post_init__(self) -> None:
         self.directory = Path(self.directory)
         self.directory.mkdir(parents=True, exist_ok=True)
+        # قراءتين في نفس الوقت كانوا ياخدوا نفس الـ id ويكتبوا فوق بعض
+        self._lock = threading.RLock()
+        self._next = 0
 
     # --- التخزين ---
     def _paths(self) -> list[Path]:
@@ -53,12 +57,18 @@ class ExampleStore:
         return out
 
     def next_id(self) -> str:
+        """id جديد تحت قفل، ومتزامن مع اللي على الديسك (مش counter في الذاكرة بس)."""
+        with self._lock:
+            self._next = max(self._next, self._highest_id()) + 1
+            return f"ex-{self._next:06d}"
+
+    def _highest_id(self) -> int:
         highest = 0
         for path in self._paths():
             match = re.match(r"ex-(\d+)", path.stem)
             if match:
                 highest = max(highest, int(match.group(1)))
-        return f"ex-{highest + 1:06d}"
+        return highest
 
     def save(self, record: dict[str, Any]) -> dict[str, Any]:
         path = self.directory / f"{record['id']}.json"

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 FIELDS = ("name", "strength", "form", "dose", "frequency", "duration")
@@ -313,12 +314,71 @@ def provider_tables(results_dir: Path, label_docs: list[dict], label_files: list
     return lines
 
 
+def run_totals(results_dir: Path, label_docs: list[dict], label_files: list[Path],
+               fields: set[str]) -> dict | None:
+    """إجمالي تشغيل واحد (نفس حساب التقرير) — للمقارنة بين تشغيلين."""
+    rows: list[dict] = []
+    for label_path, label_doc in zip(label_files, label_docs):
+        result_path = results_dir / label_path.name
+        if not result_path.exists():
+            continue
+        doc = load_json(result_path)
+        body = doc.get("result", doc)
+        rows.append(score_one(label_doc.get("label") or {}, body, fields=fields))
+    if not rows:
+        return None
+    return aggregate(rows)
+
+
+def comparison_table(extras: list[str], label_docs: list[dict], label_files: list[Path],
+                     fields: set[str], base_totals: dict, base_label: str) -> list[str]:
+    """جدول يقارن تشغيلين على نفس المجموعة (mock مقابل OCR محلي مثلًا)."""
+    entries: list[tuple[str, dict]] = [(base_label, base_totals)]
+    for item in extras:
+        label, _, path = item.partition("=")
+        if not path:
+            continue
+        totals = run_totals(Path(path), label_docs, label_files, fields)
+        if totals is None:
+            print(f"! مفيش نتايج في {path} للتشغيل «{label}»", file=sys.stderr)
+            continue
+        entries.append((label, totals))
+    if len(entries) < 2:
+        return []
+    lines = [
+        "## مقارنة التشغيلين",
+        "",
+        "نفس الصور ونفس ملفات الإجابة، والفرق في اللي بيقرا.",
+        "",
+        "| التشغيل | صور | أسماء مطابقة بالحرف | precision | recall | unclear زيادة |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for label, total in entries:
+        tp, fp, fn = total["true_positive"], total["false_positive"], total["false_negative"]
+        lines.append(
+            f"| {label} | {total['images']} | "
+            f"{ratio(total['name_exact'], total['label_lines'])} | "
+            f"{ratio(tp, tp + fp)} | {ratio(tp, tp + fn)} | "
+            f"{ratio(total['unclear_false'], max(1, total['unclear_predicted']))} |"
+        )
+    lines.append("")
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--labels", default="eval/labels")
     parser.add_argument("--images", default="eval/images")
     parser.add_argument("--results", default="eval/results")
     parser.add_argument("--out", default="eval/report.md")
+    parser.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        metavar="LABEL=RESULTS_DIR",
+        help="تشغيل تاني بنفس المجموعة يتحط في جدول مقارنة",
+    )
+    parser.add_argument("--label", default="الافتراضي", help="اسم التشغيل الأساسي في جدول المقارنة")
     args = parser.parse_args()
 
     labels_dir = Path(args.labels)
@@ -437,6 +497,24 @@ def main() -> int:
         lines += render_table(group, aggregate(rows), fields)
     lines += render_table("الكل", aggregate(everything), fields)
     lines += provider_tables(results_dir, label_docs, label_files)
+    lines += comparison_table(
+        args.extra, label_docs, label_files, fields, aggregate(everything), args.label
+    )
+    if args.extra:
+        lines += [
+            "> لو التشغيل بمزود واحد، الجدول النهائي بيرمي كل السطور في `unclear`",
+            "> («قراءة واحدة فقط») لأن قاعدة الاتفاق بتطلب قراءتين. الرقم الحقيقي",
+            "> للمزود هو اللي تحت، من قراءته قبل الاتفاق.",
+            "",
+        ]
+        for item in args.extra:
+            label, _, path = item.partition("=")
+            extra_lines = provider_tables(Path(path), label_docs, label_files)
+            if extra_lines:
+                lines.append(f"### مزودين تشغيل «{label}»")
+                lines.append("")
+                lines += [line for line in extra_lines[4:] if line.strip()] or ["—"]
+                lines.append("")
     Path(args.out).write_text("\n".join(lines), encoding="utf-8")
     print(f"wrote {args.out} from {len(label_files)} labels")
     return 0

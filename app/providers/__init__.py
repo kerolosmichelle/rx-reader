@@ -18,6 +18,7 @@ from app.providers.cloudflare import CloudflareProvider
 from app.providers.gemini import GeminiProvider
 from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider, mock_providers
+from app.providers.ocr import TesseractProvider
 from app.providers.openrouter import OpenRouterProvider
 
 logger = logging.getLogger("roshtaty.providers")
@@ -37,7 +38,7 @@ __all__ = [
     "PROVIDER_FAMILIES",
 ]
 
-PROVIDER_FAMILIES = ("gemini", "groq", "cloudflare", "openrouter")
+PROVIDER_FAMILIES = ("gemini", "groq", "cloudflare", "openrouter", "tesseract")
 
 
 def family_of(name: str) -> str:
@@ -78,9 +79,26 @@ def _configured_providers(settings: Settings) -> list[Provider]:
     return providers
 
 
+def _local_ocr(settings: Settings) -> list[Provider]:
+    """مزوّد OCR محلي (tesseract) لو OCR_LOCAL=on.
+
+    بيتقري من البيئة مباشرة عشان ما نلمسش app/config.py من غير داعي؛ أول ما
+    الإعداد ده يستقر مكانه الطبيعي في Settings.
+    """
+    import os  # noqa: PLC0415 - محلي وخفيف
+
+    if (os.environ.get("OCR_LOCAL") or "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return []
+    provider = TesseractProvider(db_path=settings.meds_db_path)
+    if not provider.configured():
+        logger.warning("OCR_LOCAL=on بس tesseract مش متثبت — المزوّد مش هيشارك")
+        return []
+    return [provider]
+
+
 def build_providers(settings: Settings) -> list[Provider]:
     """الـ providers الجاهزة. الترتيب ثابت عشان اللوج والتقييم يبقوا مقروئين."""
-    providers = _configured_providers(settings)
+    providers = _configured_providers(settings) + _local_ocr(settings)
 
     wanted = [family_of(name) for name in settings.providers]
     unknown = [name for name in wanted if name not in PROVIDER_FAMILIES]

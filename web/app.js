@@ -36,6 +36,28 @@ function applyQualityGate(health) {
   };
 }
 
+/* أسماء المزوّدين ما تظهرش للمستخدم. الاسم الداخلي بيفضل زي ما هو في الـ API
+   وفي الـ DOM (data-provider)، وده بس اللي بيتعرض: «محرك ١»، «محرك ٢»…
+   الترتيب ثابت في الصفحة عشان الأرقام تفضل مربوطة بنفس المحرك. */
+const ENGINE_LABELS = new Map();
+
+function engineName(rawName) {
+  const key = String(rawName || "").trim();
+  if (!key) return "محرك";
+  if (!ENGINE_LABELS.has(key)) {
+    ENGINE_LABELS.set(key, `محرك ${ENGINE_LABELS.size + 1}`);
+  }
+  return ENGINE_LABELS.get(key);
+}
+
+/* أي اسم بائع أو موديل ممكن ييجي من السيرفر أو من نص خطأ: بيتشال من العرض. */
+const VENDOR_WORDS = /(gemini|groq|openrouter|cloudflare|anthropic|claude|openai|gpt[\w.-]*|qwen[\w./-]*|moondream[\w.-]*|nemotron[\w./-]*|llama[\w.-]*|mistral[\w.-]*|mock-[a-z]+)/gi;
+
+function scrubVendors(text) {
+  if (text === undefined || text === null) return "";
+  return String(text).replace(VENDOR_WORDS, "محرك");
+}
+
 const FIELDS = ["name", "strength", "form", "dose", "frequency", "duration"];
 const FIELD_LABELS = {
   name: "الدوا",
@@ -122,7 +144,7 @@ function renderBanner(health) {
   if (!providers.length) {
     parts.push("مفيش provider متاح: ضيف مفتاح في .env أو سيب MOCK_MODE=auto.");
   } else if (health.mode !== "mock") {
-    parts.push(`القراءات شغالة على: ${providers.map((provider) => provider.name).join("، ")}.`);
+    parts.push(`القراءات شغالة على ${providers.length} محركات.`);
   }
   if (health.database && health.database.available === false) {
     parts.push("قاعدة الأدوية مش محمّلة، فالتحقق من الأسماء متوقف.");
@@ -450,7 +472,7 @@ function providerRows() {
   names.forEach((name) => {
     const item = document.createElement("li");
     item.dataset.provider = name;
-    item.innerHTML = `<span class="name">${ltr(name)}</span><span class="dot">بنسأل…</span>`;
+    item.innerHTML = `<span class="name">${ltr(engineName(name))}</span><span class="dot">بنسأل…</span>`;
     list.appendChild(item);
   });
 }
@@ -571,7 +593,8 @@ function showServerQuality(detail) {
 
 function describeFailure(status, body) {
   const detail = body && body.detail !== undefined ? body.detail : body;
-  const message = typeof detail === "string" ? detail : (detail && detail.message) || "";
+  const rawMessage = typeof detail === "string" ? detail : (detail && detail.message) || "";
+  const message = scrubVendors(rawMessage);
 
   if (status === 422) {
     if (detail && detail.code === "low_quality") {
@@ -585,7 +608,7 @@ function describeFailure(status, body) {
     return {
       title: "الصورة مرفوضة",
       message: message || "الصيغة أو الحجم أو أبعاد الصورة مش مقبولين.",
-      detail: detail && detail.details ? JSON.stringify(detail.details, null, 2) : "",
+      detail: detail && detail.details ? scrubVendors(JSON.stringify(detail.details, null, 2)) : "",
     };
   }
 
@@ -600,9 +623,9 @@ function describeFailure(status, body) {
       message: message || "كل الـ providers فشلت في القراءة دي.",
       items: providers.map((provider) => {
         const kind = ERROR_KIND_LABELS[provider.error_kind] || ERROR_KIND_LABELS.unknown;
-        return `${provider.name}: ${kind}${provider.error ? ` (${provider.error})` : ""}`;
+        return `${engineName(provider.name)}: ${kind}${provider.error ? ` (${scrubVendors(provider.error)})` : ""}`;
       }),
-      detail: providers.length ? JSON.stringify(providers, null, 2) : "",
+      detail: providers.length ? scrubVendors(JSON.stringify(providers, null, 2)) : "",
     };
   }
 
@@ -752,7 +775,7 @@ function render(result) {
   }
   result.unclear.forEach((item) => {
     const readings = Object.entries(item.readings || {})
-      .map(([provider, value]) => `${escapeHtml(provider)}: ${escapeHtml(value || "-")}`)
+      .map(([provider, value]) => `${escapeHtml(engineName(provider))}: ${escapeHtml(scrubVendors(value || "-"))}`)
       .join(" · ");
     const li = document.createElement("li");
     li.innerHTML = `<div class="text" dir="auto">${escapeHtml(item.text)}</div>
@@ -779,9 +802,9 @@ function render(result) {
   providers.forEach((provider) => {
     const li = document.createElement("li");
     const kind = provider.ok ? "" : ` · ${ERROR_KIND_LABELS[provider.error_kind] || ERROR_KIND_LABELS.unknown}`;
-    li.innerHTML = `<span class="name">${ltr(provider.name)}</span>
+    li.innerHTML = `<span class="name">${ltr(engineName(provider.name))}</span>
       <span class="meta">${provider.ok ? "ردّ" : "فشل"}${kind} · ${ltr(provider.latency_ms + " ms")}</span>
-      ${provider.error ? `<div class="reason">${escapeHtml(provider.error)}</div>` : ""}`;
+      ${provider.error ? `<div class="reason">${escapeHtml(scrubVendors(provider.error))}</div>` : ""}`;
     providerList.appendChild(li);
   });
 
@@ -793,7 +816,7 @@ function render(result) {
   show("raw-empty", rawEntries.length === 0);
   rawEntries.forEach(([provider, text]) => {
     const details = document.createElement("details");
-    details.innerHTML = `<summary>رد ${escapeHtml(provider)} الخام</summary><pre dir="ltr">${escapeHtml(text)}</pre>`;
+    details.innerHTML = `<summary>الرد الخام من ${escapeHtml(engineName(provider))}</summary><pre dir="ltr">${escapeHtml(scrubVendors(text))}</pre>`;
     rawBox.appendChild(details);
   });
 }

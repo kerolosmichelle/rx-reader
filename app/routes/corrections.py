@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +20,44 @@ from app.core.examples import (
 )
 
 router = APIRouter(tags=["corrections"])
+
+# image_id هو uuid4().hex اللي بيتولد في /api/v1/read. أي حاجة تانية مش
+# معرّف جلسة، وممنوع تدخل في مسار ملف (ده كان بيسمح بقراءة أي ملف .json
+# على الجهاز عبر image_id زي ../../x).
+_SESSION_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _session_path(sessions_dir: Path, image_id: str) -> Path:
+    """مسار جلسة آمن: المعرّف بس، ومفيش خروج من مجلد الجلسات."""
+    if not _SESSION_ID.fullmatch(image_id or ""):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_image", "message": "مفيش قراءة بالـ image_id ده"},
+        )
+    path = (sessions_dir / f"{image_id}.json").resolve()
+    if path.parent != sessions_dir.resolve():
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_image", "message": "مفيش قراءة بالـ image_id ده"},
+        )
+    return path
+
+
+def _pending_image_path(session: dict[str, Any], store) -> Path | None:
+    """مسار الصورة اللي اتخزنت في الجلسة، بس لو جوّه مجلد pending فعلًا.
+
+    الجلسة ملف على الديسك، فمسارها مش محل ثقة عند إعادة الاستخدام: من غير
+    الفحص ده، جلسة فيها مسار لبرّه كانت بتخلّي الـ API ينقل أي ملف على
+    الجهاز لمكتبة الأمثلة.
+    """
+    raw = session.get("image_path")
+    if not raw:
+        return None
+    pending = (store.directory / "pending").resolve()
+    path = Path(raw).resolve()
+    if path.parent != pending or not path.exists():
+        return None
+    return path
 
 
 class MedicineIn(BaseModel):
@@ -62,7 +102,7 @@ async def create_correction(request: Request, body: CorrectionIn):
     settings = request.app.state.settings
     store = request.app.state.store
 
-    session_path = settings.sessions_dir / f"{body.image_id}.json"
+    session_path = _session_path(settings.sessions_dir, body.image_id)
     if not session_path.exists():
         raise HTTPException(
             status_code=404,
@@ -92,16 +132,16 @@ async def create_correction(request: Request, body: CorrectionIn):
         # الصورة بتتمسح، الـ JSON بس هو اللي بيفضل
         image_path = None
     elif image_path:
-        # الصورة بتتنقل من pending لمكتبة الأمثلة
-        source = session["image_path"]
-        target = store.directory / f"{example_id}.jpg"
-        try:
-            from pathlib import Path
-
-            Path(source).replace(target)
-            image_path = str(target)
-        except OSError:
-            image_path = None
+        # الصورة بتتنقل من pending لمكتبة الأمثلة، بس لو جوّه pending
+        source = _pending_image_path(session, store)
+        image_path = None
+        if source is not None:
+            target = store.directory / f"{example_id}.jpg"
+            try:
+                source.replace(target)
+                image_path = str(target)
+            except OSError:
+                image_path = None
 
     record = {
         "id": example_id,

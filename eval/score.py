@@ -92,7 +92,15 @@ def score_one(label: dict, result: dict, fields: set[str] | None = None) -> dict
         "unclear_false": 0,
         "agreement": len(predicted) > 0,
         "agreement_wrong": 0,
+        # عدّاد منفصل: سطور اسم مادة فعالة معاها مادة معروفة ومرشحين من القاعدة.
+        # مش داخل name_resolved، لأن مطابقة المادة مش إجابة مؤكدة.
+        "ingredient_identified": 0,
     }
+
+    for guess in predicted:
+        validation = guess.get("validation") or {}
+        if (validation.get("match") or {}).get("kind") == "ingredient" and validation.get("candidates"):
+            row["ingredient_identified"] += 1
 
     matched_label_keys: set[str] = set()
     for index, expected in enumerate(label_medicines):
@@ -151,11 +159,12 @@ def aggregate(rows: list[dict]) -> dict:
         "unclear_false": 0,
         "agreement": 0,
         "agreement_wrong": 0,
+        "ingredient_identified": 0,
     }
     for row in rows:
         for key in ("label_lines", "predicted_lines", "name_exact", "name_resolved",
                     "unclear_truth", "unclear_hit", "unclear_predicted", "unclear_false",
-                    "agreement", "agreement_wrong"):
+                    "agreement", "agreement_wrong", "ingredient_identified"):
             total[key] += row[key]
         for field in FIELDS:
             for bucket in ("correct", "wrong", "missing"):
@@ -175,6 +184,10 @@ def render_table(title: str, total: dict, fields: set[str] | None = None) -> lis
     lines.append(f"- صور: {total['images']}")
     lines.append(f"- أسماء مطابقة بالحرف: {ratio(total['name_exact'], total['label_lines'])}")
     lines.append(f"- أسماء اتحلت لمنتج في القاعدة: {ratio(total['name_resolved'], total['label_lines'])}")
+    lines.append(
+        f"- ingredient_identified (مش داخل اللي فوق): "
+        f"{ratio(total['ingredient_identified'], total['label_lines'])}"
+    )
     lines.append(
         f"- عدد السطور: label {total['label_lines']} · النظام {total['predicted_lines']}"
     )

@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>روشتي — قارئ الروشتات</title>
+<meta name="color-scheme" content="light" />
+<title>روشتي - قارئ الروشتات</title>
+<link rel="icon" href="data:," />
 <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -13,43 +15,53 @@
 </header>
 
 <main>
+  <p id="status-banner" class="banner" role="status" aria-live="polite" hidden></p>
+
   <section id="step-upload" class="card">
     <h2>١. ارفع صورة الروشتة</h2>
     <label class="drop" id="drop">
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
       <span class="drop-title">اختار صورة أو صوّر بالكاميرا</span>
-      <span class="drop-hint">صورة واحدة بس · JPEG أو PNG أو WebP · أقل من ١٠ ميجا</span>
+      <span class="drop-hint">صورة واحدة بس · <span dir="ltr">JPEG / PNG / WebP</span> · أقل من ١٠ ميجا</span>
     </label>
     <div id="preview-wrap" hidden>
       <img id="preview" alt="معاينة الروشتة" />
       <div class="row">
-        <button id="read-btn" class="primary">اقرأ الروشتة</button>
-        <button id="reset-btn" class="ghost">صورة تانية</button>
+        <button id="read-btn" class="primary" type="button">اقرأ الروشتة</button>
+        <button id="reset-btn" class="ghost" type="button">صورة تانية</button>
       </div>
     </div>
-    <p id="upload-error" class="error" hidden></p>
+    <p id="quality-note" class="hint" role="status" hidden></p>
+    <p id="upload-error" class="error" role="alert" hidden></p>
+    <noscript><p class="error">الصفحة دي محتاجة JavaScript شغال عشان تجهّز الصورة وتبعت الطلب.</p></noscript>
   </section>
 
   <section id="step-quality" class="card warn" hidden>
     <h2>الصورة مش واضحة</h2>
-    <p id="quality-reasons"></p>
+    <ul id="quality-reasons" class="reasons"></ul>
+    <p id="quality-metrics" class="hint"></p>
     <div class="row">
-      <button id="quality-retry" class="primary">صوّر تاني</button>
-      <button id="quality-continue" class="ghost">كمّل بالصورة دي على مسؤوليتي</button>
+      <button id="quality-retry" class="primary" type="button">صوّر تاني</button>
+      <button id="quality-continue" class="ghost" type="button">كمّل بالصورة دي على مسؤوليتي</button>
     </div>
   </section>
 
-  <section id="step-loading" class="card" hidden>
-    <h2>بنسأل ٣ قراءات مختلفة…</h2>
+  <section id="step-loading" class="card" aria-busy="true" hidden>
+    <h2>بنسأل <span id="loading-count">٣</span> قراءات مختلفة…</h2>
     <ul id="progress" class="progress"></ul>
-    <p class="hint">لحد ما القراءات تتفق، مش بنعرض أي حاجة.</p>
+    <p class="hint" id="loading-elapsed" role="status" aria-live="polite">استنينا ٠ ثانية.</p>
+    <div class="row"><button id="cancel-btn" class="ghost" type="button">إلغاء</button></div>
   </section>
 
-  <section id="step-error" class="card error-card" hidden>
-    <h2>القراءة ما تمّتش</h2>
+  <section id="step-error" class="card error-card" role="alert" hidden>
+    <h2 id="error-title" tabindex="-1">القراءة ما تمّتش</h2>
     <p id="error-message"></p>
-    <details id="error-detail" hidden><summary>تفاصيل</summary><pre></pre></details>
-    <div class="row"><button id="retry-btn" class="primary">حاول تاني</button></div>
+    <ul id="error-items" class="reasons" hidden></ul>
+    <details id="error-detail" hidden><summary>تفاصيل تقنية</summary><pre></pre></details>
+    <div class="row">
+      <button id="retry-btn" class="primary" type="button">حاول تاني</button>
+      <button id="error-reset" class="ghost" type="button">صورة تانية</button>
+    </div>
   </section>
 
   <section id="step-result" hidden>
@@ -57,10 +69,11 @@
       <h2>٢. الجدول</h2>
       <p id="provider-note" class="hint"></p>
       <div id="table-wrap"></div>
+      <p id="table-empty-fields" class="hint" hidden></p>
     </div>
 
     <div class="card feedback">
-      <h2>مراجعة تانية — للصيدلي</h2>
+      <h2>مراجعة تانية للصيدلي</h2>
       <p class="hint">اقتراحات محتاجة تأكيد الصيدلي، مش حكم. بتتحسب من قاعدة الأدوية اللي عندنا، مفيش بحث على الإنترنت.</p>
       <ul id="feedback-list"></ul>
     </div>
@@ -69,6 +82,13 @@
       <h2>مش مقروء</h2>
       <p class="hint">كل سطر أو كلمة مش قادرين نقراها بثقة بتتبعت هنا، ومعاها قراءة كل provider.</p>
       <ul id="unclear-list"></ul>
+    </div>
+
+    <div class="card">
+      <h2>القراءات</h2>
+      <p class="hint">كل provider لوحده: ردّ ولا لأ، والزمن، والخطأ لو حصل.</p>
+      <ul id="provider-list" class="providers"></ul>
+      <p id="result-notes" class="hint" dir="auto"></p>
     </div>
 
     <div class="card">
@@ -92,15 +112,16 @@
       </select>
     </label>
     <div class="row">
-      <button id="save-correction" class="primary">حفظ التصحيح</button>
-      <button id="cancel-correction" class="ghost">إلغاء</button>
+      <button id="save-correction" class="primary" type="button">حفظ التصحيح</button>
+      <button id="cancel-correction" class="ghost" type="button">إلغاء</button>
     </div>
-    <p id="correction-status" class="hint"></p>
+    <p id="correction-status" class="hint" role="status" aria-live="polite"></p>
   </section>
 </main>
 
 <footer>
   <p>الأداة دي بتنقل الروشتة. مش بديل عن الروشتة الأصلية ومش بتدي أي نصيحة علاجية.</p>
+  <p>ممنوع رفع روشتة مريض حقيقي على أي خطة مجانية بتسمح للمزوّد باستخدام البيانات.</p>
 </footer>
 
 <script src="/static/app.js"></script>

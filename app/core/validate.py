@@ -245,6 +245,64 @@ class MedicineDB:
     def size(self) -> int:
         return len(self.products)
 
+    def ingredient_ids(self, product_id: int) -> list[int]:
+        """مواد منتج من طبقة المجتمع (طبقة الهيئة مفيهاش تركيب)."""
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        try:
+            rows = connection.execute(
+                "SELECT ingredient_id FROM rx_medicine_ingredients WHERE medicine_id = ?",
+                (int(product_id),),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        finally:
+            connection.close()
+        return [int(row[0]) for row in rows]
+
+    def interaction_pairs(self, product_ids: list[int]) -> list[dict]:
+        """أزواج التداخل بين مواد المنتجات دي، من جداول القاعدة.
+
+        بيرجّع صفوف فيها المادتين والدرجة والاقتباس. المطابقة على مستوى
+        المادة الفعالة، والاتجاهين (a,b) و(b,a) بيتحسبوا.
+        """
+        ingredient_ids: list[int] = []
+        for product_id in product_ids:
+            for ingredient_id in self.ingredient_ids(product_id):
+                if ingredient_id not in ingredient_ids:
+                    ingredient_ids.append(ingredient_id)
+        if len(ingredient_ids) < 2:
+            return []
+        marks = ",".join("?" for _ in ingredient_ids)
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        found: list[dict] = []
+        try:
+            for table, tier in (("rx_pairs_avoid", "avoid"), ("rx_pairs_caution", "caution")):
+                try:
+                    rows = connection.execute(
+                        f"SELECT first.name, second.name, p.quote, p.label_section "
+                        f"FROM {table} p "
+                        f"JOIN rx_ingredients first ON first.id = p.label_ingredient_id "
+                        f"JOIN rx_ingredients second ON second.id = p.named_ingredient_id "
+                        f"WHERE p.label_ingredient_id IN ({marks}) "
+                        f"AND p.named_ingredient_id IN ({marks})",
+                        (*ingredient_ids, *ingredient_ids),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    continue
+                for row in rows:
+                    found.append(
+                        {
+                            "first": str(row[0]),
+                            "second": str(row[1]),
+                            "tier": tier,
+                            "quote": str(row[2] or ""),
+                            "label_section": str(row[3] or ""),
+                        }
+                    )
+        finally:
+            connection.close()
+        return found
+
     def data_gaps(self) -> list[str]:
         connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         try:

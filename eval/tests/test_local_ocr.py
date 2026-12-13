@@ -71,3 +71,31 @@ def test_provider_reads_a_synthetic_prescription_without_network():
     result = asyncio.run(provider.read(IMAGES[0].read_bytes(), "prompt"))
     assert result.ok, result.error
     assert "RX_BEGIN" in (result.raw_text or "")
+
+
+def test_decorated_line_still_matches_by_name():
+    """شرطة/تركيز/شكل حوالين الاسم ما يمنعوش المطابقة، والمطابقة نفسها بالحرف."""
+    db = MedicineDB(MEDS_DB)
+    for line in ("- Bromhexine 8 mg", "Bromhexine Tab", "• Bromhexine"):
+        reading = build_reading([line], db)
+        assert [m.name for m in reading.medicines] == ["Bromhexine"], line
+
+
+def test_unknown_name_is_not_guessed_even_with_decoration():
+    """تشيل الزخرفة ما تحوّلش كلمة غلط لدوا: لازم تطابق القاعدة بالحرف."""
+    db = MedicineDB(MEDS_DB)
+    reading = build_reading(["- Bromhexinee 8 mg"], db)
+    assert reading.medicines == []
+
+
+def test_deskew_keeps_a_straight_page_unchanged():
+    from app.providers.ocr.tesseract import deskew
+
+    if not IMAGES:
+        pytest.skip("مجموعة الصور مش موجودة")
+    from PIL import Image
+    import io as _io
+
+    image = Image.open(_io.BytesIO(IMAGES[0].read_bytes())).convert("L")
+    straightened = deskew(image)
+    assert straightened.size == image.size

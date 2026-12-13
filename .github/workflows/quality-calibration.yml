@@ -4,8 +4,8 @@ name: Quality calibration
 # والحدود بتتحقق مقابل نفس الطبقات. لو رقم اتغيّر من غير ما حد ياخد باله،
 # الجوب ده بيبقى أحمر.
 on:
-  push:
-    branches: [main, "fix/**", "feat/**", "eval/**"]
+  # من غير push: الجوب بينزّل صور من Wikimedia، وأي تعطّل عندهم بيطلّع أحمر
+  # كاذب على PR سليم. التحقق ما بيقلش: كل PR على main، وأسبوعيًا، ويدويًا.
   pull_request:
     branches: [main]
   schedule:

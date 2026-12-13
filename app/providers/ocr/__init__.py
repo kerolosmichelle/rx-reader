@@ -1,26 +1,7 @@
-"""وحدات قراءة الصور: بوابة الوضوء ومزوّد الـOCR المحلي.
+"""وحدات قراءة الصور المحلية (OCR) اللي مش بتطلع الصورة من الجهاز.
 
-المجلد ده بيحتوي على الحاجة اللي بتتأكد إن الصورة تستاهل تتبعت لموديل
-(`quality_gate`)، واللي بيقرا الصورة محليًا من غير أي شبكة (`tesseract`).
-الاتنين مالهمش أي اتصال بمزود خارجي، فالصورة الحقيقية ما بتطلعش من الجهاز.
+بوابة الوضوء مش هنا: هي منطق صورة في الـcore، ومكانها
+`app/core/quality_gate.py`. المجلد ده فاضي دلوقتي ومحجوز لمزوّد الـOCR المحلي.
 """
 
 from __future__ import annotations
-
-from app.providers.ocr.quality_gate import (
-    DEFAULT_THRESHOLDS,
-    QualityReport,
-    evaluate,
-    load_thresholds,
-    measure,
-    quality_report,
-)
-
-__all__ = [
-    "DEFAULT_THRESHOLDS",
-    "QualityReport",
-    "evaluate",
-    "load_thresholds",
-    "measure",
-    "quality_report",
-]

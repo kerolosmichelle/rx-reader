@@ -15,7 +15,7 @@ import pytest
 BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE_DIR))
 
-from app.providers.ocr import quality_gate  # noqa: E402
+from app.core import quality_gate  # noqa: E402
 from eval.quality import degrade  # noqa: E402
 
 IMAGES = sorted((BASE_DIR / "eval" / "images").glob("*.jpg"))

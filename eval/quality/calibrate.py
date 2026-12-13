@@ -30,7 +30,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE_DIR))
 
 from app.core.image import prepare_image  # noqa: E402
-from app.providers.ocr import quality_gate  # noqa: E402
+from app.core import quality_gate  # noqa: E402
 from eval.quality import degrade  # noqa: E402
 
 QUALITY_DIR = Path(__file__).resolve().parent

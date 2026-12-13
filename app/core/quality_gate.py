@@ -44,8 +44,8 @@ from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageStat
 
-# جذر المشروع: app/providers/ocr/quality_gate.py → app/providers/ocr → app/providers → app → root
-BASE_DIR = Path(__file__).resolve().parents[3]
+# جذر المشروع: app/core/quality_gate.py → app/core → app → root
+BASE_DIR = Path(__file__).resolve().parents[2]
 CONFIG_PATH = BASE_DIR / "data" / "quality_gate.json"
 
 _QUALITY_SIDE = 800
@@ -234,7 +234,7 @@ def quality_report(data: bytes, thresholds: dict | None = None) -> QualityReport
 
 def _main(argv: list[str]) -> int:
     if not argv:
-        print("usage: python -m app.providers.ocr.quality_gate <image> [...]", file=sys.stderr)
+        print("usage: python -m app.core.quality_gate <image> [...]", file=sys.stderr)
         return 2
     thresholds = load_thresholds()
     print(f"thresholds: {json.dumps(thresholds, ensure_ascii=False)}")

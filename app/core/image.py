@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.providers.ocr.quality_gate import quality_report as _gate_quality_report
+from app.core.quality_gate import quality_report as _gate_quality_report
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
@@ -118,7 +118,7 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
 def quality_report(data: bytes) -> QualityReport:
     """قرار واحد: «كمّل» أو «صوّر تاني» مع سبب مفهوم للمستخدم.
 
-    المنطق والحدود بقوا في `app.providers.ocr.quality_gate` بعد معايرة على صور
+    المنطق والحدود بقوا في `app.core.quality_gate` بعد معايرة على صور
     حقيقية مصنّفة (`eval/quality`). الملف ده بيفضل الواجهة اللي المسار بينادي
     عليها، عشان الـroutes والـtests ما تتغيرش.
     """

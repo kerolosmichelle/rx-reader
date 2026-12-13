@@ -20,7 +20,7 @@
 python eval/quality/fetch_real.py     # ينزّل الصور الحقيقية (شبكة، مرة واحدة)
 python eval/quality/calibrate.py      # يعاير ويكتب JSON + التقرير
 python eval/quality/calibrate.py --check   # تحقق بس (مناسب للـCI)
-python -m app.providers.ocr.quality_gate eval/images/rx_0001.jpg   # صورة واحدة
+python -m app.core.quality_gate eval/images/rx_0001.jpg   # صورة واحدة
 ```
 
 ## مجموعة الصور

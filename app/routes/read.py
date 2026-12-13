@@ -105,7 +105,9 @@ async def _ask_one(
     try:
         reading = parse_reading(result.raw_text or "")
     except ContractError as exc:
-        # مفيش JSON صالح: الاستجابة بتتحسب فاشلة ومش بتدخل المقارنة
+        # مفيش JSON صالح: الاستجابة بتتحسب فاشلة ومش بتدخل المقارنة.
+        # الرد الخام بيتحفظ معاها عشان الشكل يتشخص، واللوج بيوصف الشكل بس
+        # من غير أي نص روشتة.
         logger.warning("%s returned an invalid contract: %s", provider.name, exc)
         return (
             ProviderAnswer(
@@ -114,6 +116,7 @@ async def _ask_one(
                 error=f"invalid contract: {exc}",
                 error_kind="parse",
                 latency_ms=result.latency_ms,
+                raw=result.raw_text,
             ),
             False,
         )
@@ -328,10 +331,12 @@ async def read_prescription(
         json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
+    # الرد الخام للـ providers اللي البارس رفضه — للتشخيص بس، وبيتسجل على
+    # الديسك لو STORE_RAW=true. القراءة اللي نجحت مش بترجع هنا.
     raw_replies = {
-        answer.provider: answer.reading.raw
+        answer.provider: answer.raw
         for answer in answers
-        if answer.reading is not None and answer.error_kind == "parse"
+        if answer.error_kind == "parse" and answer.raw
     }
 
     return {

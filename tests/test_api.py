@@ -171,3 +171,48 @@ def test_no_provider_configured_returns_clear_503(client):
         )
         assert response.status_code == 503
         assert response.json()["detail"]["code"] == "no_providers"
+
+
+# --- رد JSON من غير علامات RX: كان بيرجع 502، بقى بيتقري (بق حقيقي من Gemini) ---
+
+BARE_REPLY = (
+    '{"medicines":[{"name":"Augmentin","strength":"1 gm","form":"Tab","dose":"1 tablet",'
+    '"frequency":"1-0-1","duration":"7 days"}],"unclear":[],"notes":"bare json, no markers"}'
+)
+
+
+def test_bare_json_from_a_provider_is_read_not_a_502(client):
+    from app.providers.mock import MockProvider
+
+    with client("agree") as api:
+        api.app.state.providers = [
+            MockProvider("mock-a", raw=BARE_REPLY),
+            MockProvider("mock-b", raw=BARE_REPLY),
+        ]
+        response = api.post(
+            "/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")}, data={}
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [row["read_name"] for row in body["medicines"]] == ["Augmentin"]
+    assert body["stats"]["providers_ok"] == 2
+    assert body["raw_replies"] == {}
+
+
+def test_reply_with_no_json_still_fails_and_returns_the_raw_reply_for_diagnosis(client):
+    from app.providers.mock import MockProvider
+
+    with client("agree") as api:
+        api.app.state.providers = [
+            MockProvider("mock-a", raw="I cannot read this image."),
+            MockProvider("mock-b", raw="I cannot read this image."),
+        ]
+        response = api.post(
+            "/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")}, data={}
+        )
+
+    assert response.status_code == 502
+    body = response.json()
+    assert body["detail"]["code"] == "all_providers_failed"
+    assert body["detail"]["providers"][0]["error_kind"] == "parse"

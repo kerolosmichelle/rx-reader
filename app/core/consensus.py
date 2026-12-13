@@ -36,6 +36,8 @@ class ProviderAnswer:
     error: str | None = None
     error_kind: str | None = None
     latency_ms: int = 0
+    # الرد الخام لما البارس يرفضه: للتشخيص، مش بيدخل المقارنة
+    raw: str | None = None
 
     @property
     def ok(self) -> bool:

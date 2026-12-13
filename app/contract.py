@@ -68,23 +68,89 @@ class Reading:
         return not self.medicines
 
 
-_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$", re.MULTILINE)
+_FENCE_LINE = re.compile(r"(?m)^[ \t]*```[A-Za-z0-9_+.-]*[ \t]*$")
+
+
+def _strip_fences(text: str) -> str:
+    """يشيل سطور ``` و```json. الشبكة (fence) مش جزء من الـ JSON."""
+    return _FENCE_LINE.sub("", text)
+
+
+def _json_objects(text: str) -> list[str]:
+    """كل كائن JSON على المستوى الأعلى، بترتيب ظهوره، من غير ما يتأثر بأقواس جوه النصوص."""
+    objects: list[str] = []
+    depth = 0
+    start = -1
+    in_string = False
+    escaped = False
+    for index, char in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start >= 0:
+                objects.append(text[start : index + 1])
+                start = -1
+    return objects
+
+
+def _candidates(raw: str) -> list[str]:
+    """الأشكال اللي بنقبل نلاقي فيها العقد، بالأولوية.
+
+    الشكل المطلوب في الـ prompt هو RX_BEGIN..RX_END، بس الموديلات بترجع كمان
+    JSON عريان (خصوصًا لما نشغّل JSON mode)، أو JSON جوه ```json، أو كلام
+    حوالين الـ JSON. كل دول عقد صالح، والفرق شكل مش معنى.
+    """
+    text = _strip_fences((raw or "").replace("\ufeff", "")).strip()
+    found: list[str] = []
+    if BEGIN in text:
+        after = text.split(BEGIN, 1)[1]
+        # RX_END ممكن يكون ناقص (رد مقطوع أو موديل نسيه): نجرب اللي بعد BEGIN
+        found.append(after.split(END, 1)[0].strip() if END in after else after.strip())
+    found.extend(_json_objects(text))
+    found.append(text)
+    unique: list[str] = []
+    seen: set[str] = set()
+    for item in found:
+        if item and item not in seen:
+            seen.add(item)
+            unique.append(item)
+    return unique
+
+
+def describe_shape(raw: str) -> str:
+    """وصف شكل الرد من غير أي محتوى روشتة، عشان يتسجل في اللوج بأمان."""
+    text = raw or ""
+    return (
+        f"len={len(text)}, has_begin={BEGIN in text}, has_end={END in text}, "
+        f"fenced={'```' in text}, json_objects={len(_json_objects(text))}, "
+        f"first_brace={text.find('{')}"
+    )
 
 
 def extract_block(raw: str) -> str:
-    """يقبل عقد RX القديم أو JSON خام من المخرجات المنظمة للموديلات."""
+    """يرجّع نص الـ JSON من الرد، سواء كان جوه العلامات أو عريان أو في ```."""
     if not raw or not raw.strip():
         raise ContractError("empty response")
-    text = _FENCE.sub("", raw).strip()
-    start = text.find(BEGIN)
-    if start == -1:
-        if text.startswith("{") and text.endswith("}"):
-            return text
-        raise ContractError("RX_BEGIN not found")
-    stop = text.find(END, start)
-    if stop == -1:
-        raise ContractError("RX_END not found")
-    return text[start + len(BEGIN) : stop].strip()
+    for candidate in _candidates(raw):
+        try:
+            if isinstance(json.loads(candidate), dict):
+                return candidate
+        except json.JSONDecodeError:
+            continue
+    raise ContractError(f"no JSON object in reply ({describe_shape(raw)})")
 
 
 def _require_str(obj: dict[str, Any], key: str, where: str) -> str:
@@ -98,16 +164,8 @@ def _require_str(obj: dict[str, Any], key: str, where: str) -> str:
     return value.strip()
 
 
-def parse_reading(raw: str) -> Reading:
-    """يحوّل نص الـ provider لـ Reading صالح، أو يرفع ContractError."""
-    block = extract_block(raw)
-    try:
-        data = json.loads(block)
-    except json.JSONDecodeError as exc:
-        raise ContractError(f"invalid JSON: {exc.msg}") from exc
-    if not isinstance(data, dict):
-        raise ContractError("top level is not an object")
-
+def _reading_from_dict(data: dict[str, Any], raw: str) -> Reading:
+    """التحقق الصارم من الحمولة نفسها (القسم 5): مفتاح ناقص = فشل."""
     for key in ("medicines", "unclear", "notes"):
         if key not in data:
             raise ContractError(f"missing top-level key {key!r}")
@@ -149,6 +207,34 @@ def parse_reading(raw: str) -> Reading:
         stripped_keys=stripped,
         raw=raw,
     )
+
+
+def parse_reading(raw: str) -> Reading:
+    """يحوّل نص الـ provider لـ Reading صالح، أو يرفع ContractError.
+
+    الشكل مش شرط: علامات RX_BEGIN/RX_END أو JSON عريان أو ```json كلهم
+    مقبولين. اللي مش مقبول هو حمولة ناقصة أو مفيش JSON خالص.
+    """
+    if not raw or not raw.strip():
+        raise ContractError("empty response")
+
+    reasons: list[str] = []
+    for candidate in _candidates(raw):
+        try:
+            data = json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            reasons.append(f"invalid JSON: {exc.msg}")
+            continue
+        if not isinstance(data, dict):
+            reasons.append("top level is not an object")
+            continue
+        try:
+            return _reading_from_dict(data, raw)
+        except ContractError as exc:
+            reasons.append(str(exc))
+
+    detail = reasons[0] if reasons else "no JSON object found"
+    raise ContractError(f"{detail} ({describe_shape(raw)})")
 
 
 def coerce_reading(data: dict[str, Any]) -> Reading:

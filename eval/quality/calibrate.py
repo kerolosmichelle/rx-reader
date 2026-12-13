@@ -327,6 +327,14 @@ def main() -> int:
 
     include_real = not args.no_real
     positives = load_positives(include_real)
+    real_found = sum(1 for group, _name, _data in positives if group == "real")
+    if include_real and real_found == 0:
+        print(
+            "! مفيش صور حقيقية في eval/quality/images — الطبقة الحقيقية مش داخلة القياس.\n"
+            "  شغّل `python eval/quality/fetch_real.py` الأول. الأرقام اللي هتطلع هنا\n"
+            "  بتقيس الاصطناعي والتشويهات بس، ومش بديل عن المعايرة الكاملة.",
+            file=sys.stderr,
+        )
     if not positives:
         print("مفيش صور — شغّل من جذر المشروع", file=sys.stderr)
         return 2
@@ -369,6 +377,8 @@ def main() -> int:
         REPORT_PATH.write_text(render_report(rows, thresholds, evidence, summary), encoding="utf-8")
         print(f"wrote {CONFIG_PATH.relative_to(BASE_DIR)} and {REPORT_PATH.relative_to(BASE_DIR)}")
 
+    print(f"طبقات: اصطناعية {summary.get('synthetic', {}).get('n', 0)} · حقيقية {real_found} · "
+          f"سيئة {sum(item['n'] for group, item in summary.items() if group not in ('synthetic', 'real'))}")
     print(f"{'group':14s} {'n':>4s} {'old_rej':>8s} {'new_rej':>8s}  reasons")
     for group, item in summary.items():
         print(

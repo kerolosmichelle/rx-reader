@@ -37,6 +37,13 @@ def test_load_thresholds_reads_the_calibration_file():
     assert thresholds["blocking"] == payload["blocking"]
 
 
+def test_defaults_match_the_calibrated_config():
+    """الافتراضي لازم يبقى نفس المعايَرة، مش حدود أوسع منها."""
+    payload = json.loads(CONFIG.read_text(encoding="utf-8"))
+    assert quality_gate.DEFAULT_THRESHOLDS["blocking"] == payload["blocking"]
+    assert quality_gate.DEFAULT_THRESHOLDS["advisory"] == payload["advisory"]
+
+
 def test_load_thresholds_falls_back_when_file_is_missing(tmp_path):
     thresholds = quality_gate.load_thresholds(tmp_path / "nope.json")
     assert thresholds == quality_gate.DEFAULT_THRESHOLDS

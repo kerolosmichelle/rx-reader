@@ -51,19 +51,20 @@ CONFIG_PATH = BASE_DIR / "data" / "quality_gate.json"
 _QUALITY_SIDE = 800
 _LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)
 
-# القيم دي هي نفس اللي في data/quality_gate.json وقت كتابة الملف. بتتستخدم لو
-# الملف مش موجود (تشغيل من غير الريبو كامل) أو لو فيه مفتاح ناقص.
+# القيم دي لازم تبقى **مطابقة** لـdata/quality_gate.json: هي نفسها اللي بتطلع
+# من eval/quality/calibrate.py، وبتتستخدم لو الملف مش موجود أو فيه مفتاح ناقص.
+# فيه تست (eval/tests/test_quality_gate.py) بيفشل لو الاتنين اختلفوا.
 DEFAULT_THRESHOLDS: dict[str, dict[str, float]] = {
     "blocking": {
         "ink_contrast_min": 45.0,
-        "ink_ratio_min": 0.002,
+        "ink_ratio_min": 0.004,
         "paper_luma_min": 100.0,
         "paper_luma_max": 246.0,
-        "clipped_bright_max": 0.25,
+        "clipped_bright_max": 0.24,
         "blur_min": 80.0,
     },
     "advisory": {
-        "blur_soft_max": 130.0,
+        "blur_soft_max": 125.0,
         "ink_contrast_soft_min": 60.0,
         "glare_max": 0.05,
     },

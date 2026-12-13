@@ -1,0 +1,35 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# runtime state
+cache/
+app/data/sessions/
+app/data/examples/pending/
+app/data/examples/*.jpg
+app/data/examples/*.jpeg
+app/data/examples/*.png
+!app/data/examples/.gitkeep
+
+# real prescriptions never enter the repo
+prescriptions/
+*.rx.jpg
+eval/images/*
+!eval/images/.gitkeep
+eval/results/*
+!eval/results/.gitkeep
+samples/real/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# os
+.DS_Store
+Thumbs.db
+app/data/sessions/

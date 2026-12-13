@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import pathlib
 from dataclasses import dataclass, field
 
@@ -20,25 +21,74 @@ JPEG_QUALITY = 85
 
 GATE_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "quality_gate.json"
 
+logger = logging.getLogger("roshtaty.image")
+
+# الحدود الافتراضية: نسخة من data/quality_gate.json وقت الكتابة. لازم تساوي
+# الملف بالحرف (فيه تست بيثبت كده) عشان لو الملف ناقص في الصورة السلوك يبقى
+# هو هو بدل ما الخدمة تموت.
+DEFAULT_QUALITY_GATE: dict = {
+    "version": "v2",
+    "calibrated": "2026-12-13",
+    "notes": (
+        "المصدر الوحيد لحدود فحص وضوء الصورة. الباك اند بيقراه، والواجهة بتاخده "
+        "منه عبر /api/v1/health. أي تغيير هنا بيمشي على الاتنين."
+    ),
+    "blocking": {
+        "ink_contrast_min": 45.0,
+        "ink_ratio_min": 0.004,
+        "paper_luma_min": 100.0,
+        "paper_luma_max": 246.0,
+        "clipped_bright_max": 0.24,
+        "blur_min": 80.0,
+    },
+    "advisory": {
+        "blur_soft_max": 125.0,
+        "ink_contrast_soft_min": 60.0,
+        "glare_max": 0.05,
+    },
+}
+
 _QUALITY_SIDE = 800
 _LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)
 _GATE: dict | None = None
+_GATE_STATUS: dict = {"source": "file", "error": None}
 
 
 def quality_gate() -> dict:
-    """حدود الفحص من الملف الوحيد. بتتقري مرة واحدة في التشغيل."""
-    global _GATE
+    """حدود الفحص من الملف الوحيد. بتتقري مرة واحدة في التشغيل.
+
+    لو الملف مش موجود أو مش صالح (زي صورة Docker من غير `data/`)، بنرجع
+    للحدود الافتراضية ونسجل تحذير: خدمة شغالة بحدود افتراضية أحسن من 500.
+    المستهلك بيعرف من `quality_gate_status()` إن الحدود مش من الملف.
+    """
+    global _GATE, _GATE_STATUS
     if _GATE is None:
-        if not GATE_PATH.exists():
-            raise RuntimeError(f"ملف حدود الفحص مش موجود: {GATE_PATH}")
-        _GATE = json.loads(GATE_PATH.read_text(encoding="utf-8"))
+        try:
+            _GATE = json.loads(GATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            error = f"حدود الفحص مش محمّلة من {GATE_PATH}: {exc}"
+            logger.warning("%s — شغال بالحدود الافتراضية (%s)", error, DEFAULT_QUALITY_GATE["version"])
+            _GATE = DEFAULT_QUALITY_GATE
+            _GATE_STATUS = {"source": "defaults", "error": error}
+        else:
+            _GATE_STATUS = {"source": "file", "error": None}
     return _GATE
+
+
+def quality_gate_status() -> dict:
+    """مصدر الحدود الحالية: `file` أو `defaults`، وسبب الفشل لو فيه."""
+    quality_gate()
+    return dict(_GATE_STATUS)
 
 
 def set_quality_gate(gate: dict | None) -> None:
     """للاختبارات: تثبيت حدود معينة أو الرجوع للملف."""
-    global _GATE
+    global _GATE, _GATE_STATUS
     _GATE = gate
+    if gate is None:
+        _GATE_STATUS = {"source": "file", "error": None}
+    else:
+        _GATE_STATUS = {"source": "pinned", "error": None}
 
 
 class ImageRejected(ValueError):

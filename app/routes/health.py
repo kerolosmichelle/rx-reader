@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from app.core.image import quality_gate
+from app.core.image import quality_gate, quality_gate_status
 
 router = APIRouter(tags=["health"])
 
@@ -16,6 +16,7 @@ async def health(request: Request):
     db = state.db
     store = state.store
 
+    gate = quality_gate()
     providers = [provider.health() for provider in state.providers]
     examples = store.records()
     return {
@@ -39,9 +40,11 @@ async def health(request: Request):
             "image_max_side": settings.image_max_side,
         },
         "quality_gate": {
-            "version": quality_gate().get("version"),
-            "blocking": quality_gate()["blocking"],
-            "advisory": quality_gate()["advisory"],
+            # source=defaults معناه الملف مش محمّل: الخدمة شغالة بحدود افتراضية
+            **quality_gate_status(),
+            "version": gate.get("version"),
+            "blocking": gate["blocking"],
+            "advisory": gate["advisory"],
         },
         "privacy": {
             "store_raw": settings.store_raw,

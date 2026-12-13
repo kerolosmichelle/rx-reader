@@ -14,6 +14,7 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
+MAX_INPUT_PIXELS = 40_000_000
 
 # حدود الفحص المبدئية (القسم 3): نقطة بداية تتظبط على مجموعة الاختبار
 BLUR_MIN = 90.0
@@ -87,12 +88,28 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
                     "الصيغة مش مدعومة. JPEG أو PNG أو WebP بس (لو الصورة HEIC حوّلها الأول).",
                     {"format": original_format or "unknown"},
                 )
+            if probe.width * probe.height > MAX_INPUT_PIXELS:
+                raise ImageRejected(
+                    "image_dimensions_too_large",
+                    "أبعاد الصورة أكبر من الحد الآمن. صغّرها أو التقطها بدقة أقل.",
+                    {
+                        "width": probe.width,
+                        "height": probe.height,
+                        "max_pixels": MAX_INPUT_PIXELS,
+                    },
+                )
             image = ImageOps.exif_transpose(probe)
             image = image.convert("RGB")
     except UnidentifiedImageError as exc:
         raise ImageRejected("not_an_image", "الملف مش صورة") from exc
     except ImageRejected:
         raise
+    except Image.DecompressionBombError as exc:
+        raise ImageRejected(
+            "image_dimensions_too_large",
+            "أبعاد الصورة أكبر من الحد الآمن. صغّرها أو التقطها بدقة أقل.",
+            {"max_pixels": MAX_INPUT_PIXELS},
+        ) from exc
     except OSError as exc:
         raise ImageRejected("unreadable_image", f"مش قادرين نقرا الصورة: {exc}") from exc
 

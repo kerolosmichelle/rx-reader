@@ -30,6 +30,9 @@ ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 # توثيقهم: أقصى عدد صور في الطلب الواحد ٣
 MAX_IMAGES_PER_REQUEST = 3
 
+# ١٥٠٠ كان بيقطع الرد على الصفحات الطويلة (نفس علة Gemini مع التفكير).
+MAX_OUTPUT_TOKENS = 4096
+
 
 class GroqProvider(Provider):
     name = "groq"
@@ -59,7 +62,10 @@ class GroqProvider(Provider):
         body: dict[str, Any] = {
             "model": self.model,
             "temperature": 0,
-            "max_completion_tokens": 1500,
+            # ١٥٠٠ كان بيقطع الرد لما الموديل بيفكر (نفس علة Gemini): صفحة
+            # بخمس أدوية + ملاحظات محتاجة مساحة أكبر. ٤٠٩٦ بيسيب مساحة للتفكير
+            # والجواب، والقطع لو حصل بيظهر كخطأ parse صريح مش كجدول ناقص.
+            "max_completion_tokens": MAX_OUTPUT_TOKENS,
             "messages": [{"role": "user", "content": content}],
         }
         status, payload, error, kind = await self._post(

@@ -9,6 +9,9 @@ from app.providers.base import ErrorKind, Provider, ProviderResult
 
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 
+# ١٥٠٠ كان بيقطع الرد على الصفحات الطويلة (نفس علة Gemini مع التفكير).
+MAX_OUTPUT_TOKENS = 4096
+
 
 class OpenRouterProvider(Provider):
     name = "openrouter"
@@ -37,7 +40,9 @@ class OpenRouterProvider(Provider):
         body: dict[str, Any] = {
             "model": self.model,
             "temperature": 0,
-            "max_tokens": 1500,
+            # ١٥٠٠ كان بيقطع الرد على الصفحات الطويلة (نفس علة Gemini): بعض
+            # الموديلات بتحسب التفكير من نفس السقف، فالرد بيتقطع في نص JSON.
+            "max_tokens": MAX_OUTPUT_TOKENS,
             "messages": [{"role": "user", "content": content}],
         }
         status, payload, error, kind = await self._post(

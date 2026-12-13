@@ -1,0 +1,98 @@
+{
+  "version": 2,
+  "calibrated_at": "2026-12-13",
+  "generator": "eval/quality/calibrate.py",
+  "dataset": {
+    "synthetic": 100,
+    "real": 10,
+    "degraded": 881,
+    "real_sources": "eval/quality/sources.json"
+  },
+  "blocking": {
+    "ink_contrast_min": 45.0,
+    "ink_ratio_min": 0.004,
+    "paper_luma_min": 100.0,
+    "paper_luma_max": 246.0,
+    "clipped_bright_max": 0.24,
+    "blur_min": 80.0
+  },
+  "advisory": {
+    "blur_soft_max": 125.0,
+    "ink_contrast_soft_min": 60.0,
+    "glare_max": 0.05
+  },
+  "evidence": {
+    "ink_contrast_min": "أقل تباين حبر في صورة سليمة 61 → ٧٥٪ منها = 45",
+    "ink_ratio_min": "أقل نسبة حبر في صورة سليمة 0.0120 → ٣٥٪ منها = 0.0040",
+    "paper_luma_min": "أغمق ورق في صورة سليمة 118، وأفتح ورق في صورة إضاءة ضعيفة 84 → النص بينهم = 100",
+    "paper_luma_max": "أفتح ورق في صورة سليمة 242 → الحد فوقه بـ٤ = 246",
+    "clipped_bright_max": "أكبر نسبة بكسلات محروقة في صورة سليمة 0.108 → ×٢٫٣ = 0.24",
+    "blur_min": "أقل وضوح في صورة سليمة 110 → ٧٥٪ منها = 80"
+  },
+  "results": {
+    "synthetic": {
+      "n": 100,
+      "rejected": 0,
+      "rate": 0.0
+    },
+    "real": {
+      "n": 10,
+      "rejected": 0,
+      "rate": 0.0
+    },
+    "blur1.5": {
+      "n": 110,
+      "rejected": 2,
+      "rate": 0.0182
+    },
+    "blur2.5": {
+      "n": 110,
+      "rejected": 80,
+      "rate": 0.7273
+    },
+    "blur4.0": {
+      "n": 110,
+      "rejected": 109,
+      "rate": 0.9909
+    },
+    "dark": {
+      "n": 110,
+      "rejected": 110,
+      "rate": 1.0
+    },
+    "glare": {
+      "n": 110,
+      "rejected": 0,
+      "rate": 0.0
+    },
+    "far": {
+      "n": 110,
+      "rejected": 49,
+      "rate": 0.4455
+    },
+    "low_contrast": {
+      "n": 110,
+      "rejected": 110,
+      "rate": 1.0
+    },
+    "overexposed": {
+      "n": 110,
+      "rejected": 109,
+      "rate": 0.9909
+    },
+    "blank": {
+      "n": 1,
+      "rejected": 1,
+      "rate": 1.0
+    }
+  },
+  "targets": {
+    "false_reject_max": 0.02,
+    "dark": 0.95,
+    "low_contrast": 0.95,
+    "overexposed": 0.9,
+    "blank": 1.0,
+    "blur4.0": 0.9,
+    "blur2.5": 0.5
+  }
+}

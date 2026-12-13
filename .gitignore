@@ -36,3 +36,8 @@ venv/
 .DS_Store
 Thumbs.db
 app/data/sessions/
+
+# صور معايرة بوابة الوضوء: حقيقية مفتوحة الترخيص، مش في الريبو.
+# بتنزّل بـ`python eval/quality/fetch_real.py` من eval/quality/sources.json.
+eval/quality/images/*
+!eval/quality/images/.gitkeep

@@ -222,6 +222,25 @@ class MedicineDB:
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
 
+    def ingredients_for(self, product_id: int) -> list[dict]:
+        """مكوّنات منتج من الطبقة المجتمعية: الاسم والمجموعة العلاجية.
+
+        الطبقة الرسمية (EDA) عندها اسم وشكل بس، فبترجع فاضية.
+        """
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        try:
+            rows = connection.execute(
+                "SELECT i.name, i.drug_class FROM rx_medicine_ingredients mi "
+                "JOIN rx_ingredients i ON i.id = mi.ingredient_id "
+                "WHERE mi.medicine_id = ? ORDER BY i.name",
+                (int(product_id),),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        finally:
+            connection.close()
+        return [{"name": str(row[0]), "drug_class": str(row[1] or "")} for row in rows]
+
     @property
     def size(self) -> int:
         return len(self.products)

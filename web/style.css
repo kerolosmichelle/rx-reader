@@ -11,9 +11,13 @@
   --bad-bg: #fdeaea;
   --ok: #14532d;
   --ok-bg: #e8f3ec;
+  --info-bg: #eef3fb;
+  --info-line: #b9cbe8;
 }
 
 * { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
@@ -26,6 +30,7 @@ body {
 header, footer { padding: 24px 16px; text-align: center; }
 header h1 { margin: 0 0 4px; font-size: 28px; }
 .tagline, footer p { margin: 0; color: var(--muted); font-size: 14px; }
+footer p + p { margin-top: 4px; }
 
 main { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
 
@@ -41,6 +46,16 @@ main { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
 .card.warn { background: var(--warn-bg); border-color: var(--warn-line); }
 .error-card { background: var(--bad-bg); border-color: #f0b4b4; }
 
+.banner {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--info-line);
+  background: var(--info-bg);
+  font-size: 14px;
+}
+.banner-warn { background: var(--warn-bg); border-color: var(--warn-line); }
+
 .drop {
   display: flex;
   flex-direction: column;
@@ -52,7 +67,7 @@ main { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
   cursor: pointer;
   text-align: center;
 }
-.drop:hover { border-color: var(--brand); }
+.drop:hover, .drop:focus-within { border-color: var(--brand); }
 .drop-title { font-weight: 600; }
 .drop-hint { color: var(--muted); font-size: 13px; }
 
@@ -66,30 +81,55 @@ button {
   border-radius: 10px;
   border: 1px solid var(--line);
   background: #fff;
+  color: var(--ink);
   cursor: pointer;
 }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 button.ghost { background: transparent; }
 button:disabled { opacity: .55; cursor: default; }
 button.small { padding: 4px 10px; font-size: 13px; }
+#error-title:focus { outline: none; }
+.error-card:focus-within { border-color: var(--bad); box-shadow: 0 0 0 3px rgba(164, 38, 44, .12); }
+
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, .drop:focus-visible {
+  outline: 3px solid #7aa88c;
+  outline-offset: 2px;
+}
 
 .error { color: var(--bad); margin: 10px 0 0; }
 .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
 
+.reasons { margin: 8px 0 0; padding-inline-start: 20px; font-size: 14px; }
+.reasons li { margin: 2px 0; }
+
 .progress { list-style: none; padding: 0; margin: 0; }
 .progress li {
-  display: flex; justify-content: space-between;
+  display: flex; justify-content: space-between; gap: 8px;
   padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px;
 }
 .progress li:last-child { border-bottom: 0; }
 .progress .dot { color: var(--muted); }
-.progress .dot.done { color: var(--ok); }
-.progress .dot.fail { color: var(--bad); }
+.progress .dot.done { color: var(--ok); font-weight: 600; }
+.progress .dot.fail { color: var(--bad); font-weight: 600; }
+
+.providers { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+.providers li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.providers li:last-child { border-bottom: 0; }
+.providers .meta { color: var(--muted); font-size: 13px; margin-inline-start: 8px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th, td {
+  text-align: start; padding: 8px 6px; border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  /* الخانة الواحدة بتاخد اتجاهها من أول حرف فيها، عشان «1 gm» و«Tab»
+     ميتقلبوش جوه جدول عربي */
+  unicode-bidi: plaintext;
+}
 th { color: var(--muted); font-weight: 600; font-size: 13px; }
-td.empty { color: #b0b0b0; }
+td.empty, .empty { color: #b0b0b0; }
+td.actions { white-space: nowrap; }
+.read-name { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.row-note { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 .badge {
   display: inline-block; padding: 2px 8px; border-radius: 999px;
@@ -128,3 +168,34 @@ pre {
   border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px;
 }
 .correct-line .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+
+.feedback ul { list-style: none; padding: 0; margin: 0; }
+.feedback li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.feedback li:last-child { border-bottom: 0; }
+.feedback .text { font-weight: 600; }
+.feedback .reason { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+/* الأرقام والأسماء اللاتينية جوه نص عربي */
+.ltr { unicode-bidi: isolate; direction: ltr; display: inline-block; }
+
+/* على الموبايل الجدول بيتحول لكروت، عشان ٧ أعمدة مش بتقرا على شاشة ضيقة */
+@media (max-width: 640px) {
+  thead { display: none; }
+  table, tbody, tr, td { display: block; width: 100%; }
+  tr {
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; margin-bottom: 10px;
+  }
+  td { border-bottom: 0; padding: 4px 0; }
+  td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-size: 12px;
+  }
+  td.actions { padding-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+  html { scroll-behavior: auto; }
+}

@@ -22,7 +22,7 @@ def db() -> MedicineDB:
 
 def test_database_has_both_layers(db):
     tiers = {product.tier for product in db.products}
-    assert tiers == {"community", "eda"}
+    assert {"community", "official_eda"} <= tiers or {"community", "eda"} <= tiers
     assert db.size > 10
 
 

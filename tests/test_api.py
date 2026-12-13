@@ -7,7 +7,8 @@ def test_read_returns_table_with_agreement(post_image):
     response = post_image(make_image(), variant="agree")
     assert response.status_code == 200
     body = response.json()
-    assert [row["name"] for row in body["medicines"]] == ["Augmentin", "Panadol", "Ventolin"]
+    # الاسم المعروض ممكن يبقى الاسم القياسي من القاعدة، فبنتحقق من اللي القراءات اتفقت عليه
+    assert [row["read_name"] for row in body["medicines"]] == ["Augmentin", "Panadol", "Ventolin"]
     assert body["stats"] == {"providers_ok": 3, "providers_failed": 0}
     assert body["unclear"] == []
     assert body["prompt_version"] == "reader_v1"
@@ -20,7 +21,7 @@ def test_disagreement_ends_in_unclear_not_a_silent_pick(post_image):
     response = post_image(make_image(), variant="split")
     assert response.status_code == 200
     body = response.json()
-    panadol = next(row for row in body["medicines"] if row["name"] == "Panadol")
+    panadol = next(row for row in body["medicines"] if row["read_name"] == "Panadol")
     assert panadol["frequency"] == ""  # مش بنختار قراءة لوحدنا
     assert panadol["confidence"] == "medium"
     unclear = {item["text"]: item for item in body["unclear"]}

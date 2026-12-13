@@ -16,6 +16,7 @@ from app.core.normalize import (
     field_key,
     form_from_raw,
     is_prefix_family,
+    levenshtein,
     name_key,
     normalize_form,
     similarity,
@@ -133,24 +134,71 @@ class MedicineDB:
         self._load()
 
     def _load(self) -> None:
+        """بيقرا v_rx_products من غير ما يفترض أسماء أعمدة واحدة.
+
+        الملف الحقيقي بيسمي الأعمدة strength_text / form_code / product_id،
+        والملف الصغير بتاع التطوير بيسميها strength / form_raw / id. الاتنين
+        شغالين، والمفتاح المطبع (name_key) بيتحسب هنا لو مش موجود في الملف.
+        """
         connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         try:
-            rows = connection.execute(
-                "SELECT tier, id, name, name_key, strength, form_code, form_raw, ingredients "
-                "FROM v_rx_products"
-            ).fetchall()
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(v_rx_products)")]
+            if not columns:
+                raise sqlite3.OperationalError("v_rx_products is missing")
+
+            def pick(*names: str) -> str | None:
+                for name in names:
+                    if name in columns:
+                        return name
+                return None
+
+            col_tier = pick("tier")
+            col_id = pick("product_id", "id")
+            col_name = pick("name", "brand_name", "trade_name")
+            col_key = pick("name_key")
+            col_strength = pick("strength_text", "strength")
+            col_form = pick("form_code")
+            col_form_raw = pick("form_name", "form_raw")
+            col_ingredients = pick("ingredients", "has_composition")
+            if not (col_id and col_name):
+                raise sqlite3.OperationalError("v_rx_products has no id/name columns")
+
+            select = ", ".join(
+                f"{name} AS {alias}"
+                for alias, name in (
+                    ("tier", col_tier),
+                    ("pid", col_id),
+                    ("name", col_name),
+                    ("key", col_key),
+                    ("strength", col_strength),
+                    ("form_code", col_form),
+                    ("form_raw", col_form_raw),
+                    ("ingredients", col_ingredients),
+                )
+                if name
+            )
+            rows = connection.execute(f"SELECT {select} FROM v_rx_products").fetchall()
+            names = [d[0] for d in connection.execute(f"SELECT {select} FROM v_rx_products LIMIT 0").description]
         finally:
             connection.close()
-        for tier, pid, name, key, strength, form_code, form_raw, ingredients in rows:
+
+        for row in rows:
+            record = dict(zip(names, row))
+            raw_form = str(record.get("form_code") or "")
+            display_form = normalize_form(raw_form) or normalize_form(str(record.get("form_raw") or ""))
             product = Product(
-                tier=tier or "",
-                product_id=int(pid),
-                name=name or "",
-                name_key=key or name_key(name or ""),
-                strength=strength or "",
-                form_code=form_code or "",
-                form_raw=form_raw or "",
-                ingredients=ingredients,
+                tier=str(record.get("tier") or ""),
+                product_id=int(record["pid"]),
+                name=str(record.get("name") or ""),
+                name_key=str(record.get("key") or "") or name_key(str(record.get("name") or "")),
+                strength=str(record.get("strength") or ""),
+                form_code=display_form or raw_form,
+                form_raw=str(record.get("form_raw") or raw_form),
+                ingredients=(
+                    None
+                    if record.get("ingredients") in (None, "", 0, "0")
+                    else str(record.get("ingredients"))
+                ),
             )
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
@@ -162,7 +210,13 @@ class MedicineDB:
     def data_gaps(self) -> list[str]:
         connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         try:
-            return [r[0] for r in connection.execute("SELECT note FROM rx_data_gaps")]
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(rx_data_gaps)")]
+            for column in ("note", "gap", "description", "notes", "detail"):
+                if column in columns:
+                    return [str(r[0]) for r in connection.execute(f"SELECT {column} FROM rx_data_gaps")]
+            if not columns:
+                return []
+            return [str(r[0]) for r in connection.execute(f"SELECT * FROM rx_data_gaps")]
         except sqlite3.Error:
             return []
         finally:
@@ -214,7 +268,7 @@ class MedicineDB:
                 continue
             if other[:1] != key[:1]:
                 continue
-            score = similarity(key, other)
+            score = 1.0 - levenshtein(key, other) / max(len(key), len(other))
             if score >= FUZZY_MIN:
                 add(product, min(0.99, score), "fuzzy")
 

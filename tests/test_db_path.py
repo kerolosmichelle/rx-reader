@@ -53,7 +53,8 @@ def test_app_started_from_another_directory_still_has_the_database(elsewhere):
         body = api.get("/api/v1/health").json()
     assert body["database"]["available"] is True
     assert body["database"]["products"] == 14770
-    assert Path(body["database"]["path"]) == PACKAGED
+    # المسار في /health نسبي لجذر المشروع، مش مسار مطلق على السيرفر
+    assert body["database"]["path"] == "app/data/medicines.db"
 
 
 def test_missing_database_message_is_accurate(tmp_path):

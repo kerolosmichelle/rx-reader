@@ -65,10 +65,11 @@ def test_strength_bonus_raises_candidate(db):
     assert with_strength["match"]["score"] >= without["match"]["score"]
 
 
-def test_form_mismatch_is_flagged_not_changed(db):
+def test_form_mismatch_drops_the_row_to_review(db):
     result = validate_medicine("Augmentin", "1 gm", "Syr", db)
     assert result["form"]["ok"] is False
-    assert result["status"] == "in_db"  # الاسم موجود، الشكل بس هو المختلف
+    # الاسم موجود، لكن الشكل مختلف: مش تأكيد للسطر
+    assert result["status"] == "review"
 
 
 def test_nonsense_strength_is_a_reading_error(db):

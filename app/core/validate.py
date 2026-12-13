@@ -222,6 +222,25 @@ class MedicineDB:
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)
 
+    def ingredients_for(self, product_id: int) -> list[dict]:
+        """مكوّنات منتج من الطبقة المجتمعية: الاسم والمجموعة العلاجية.
+
+        الطبقة الرسمية (EDA) عندها اسم وشكل بس، فبترجع فاضية.
+        """
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        try:
+            rows = connection.execute(
+                "SELECT i.name, i.drug_class FROM rx_medicine_ingredients mi "
+                "JOIN rx_ingredients i ON i.id = mi.ingredient_id "
+                "WHERE mi.medicine_id = ? ORDER BY i.name",
+                (int(product_id),),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        finally:
+            connection.close()
+        return [{"name": str(row[0]), "drug_class": str(row[1] or "")} for row in rows]
+
     @property
     def size(self) -> int:
         return len(self.products)
@@ -534,6 +553,7 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
                 "name": (strength_row or match.product).name,
                 "strength": (strength_row or match.product).strength,
                 "form": (strength_row or match.product).form_code,
+                "form_raw": (strength_row or match.product).form_raw,
                 "tier": (strength_row or match.product).tier,
             }
             if match.product is not None
@@ -557,11 +577,31 @@ def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -
     }
 
 
+def display_line(product: dict, include_strength: bool = True) -> str:
+    """سطر العرض: صف القاعدة مكتوب في سطر واحد، بكلام القاعدة نفسه.
+
+    الاسم والتركيز والشكل مخزّنين في أعمدة منفصلة، بنجمعهم بنفس spelling
+    الجدول (مش بنحوّل التركيز ولا الشكل لاختصارات). لو التركيز مش مقروء
+    (abstained) بنسيب التركيز بره السطر بدل ما نأكّد تركيز مش على الروشتة.
+    """
+    parts = [str(product.get("name") or "").strip()]
+    if include_strength:
+        parts.append(str(product.get("strength") or "").strip())
+    parts.append(str(product.get("form_raw") or "").strip())
+    return " ".join(part for part in parts if part)
+
+
 def display_name(row_name: str, validation: dict) -> str:
-    """الاسم اللي بيتعرض: الاسم القياسي لو المطابقة مؤكدة، وإلا الاسم المقروء.
+    """الاسم اللي بيتعرض: صف القاعدة لو الاسم اتطابق، وإلا الاسم المقروء.
 
     ممنوع نستبدل الاسم المقروء باقتراح من غير ما المستخدم يضغط عليه.
     """
+    product = validation.get("product") or {}
+    if product.get("name"):
+        return display_line(
+            product,
+            include_strength=validation.get("strength_choice") != "abstained",
+        )
     match = validation.get("match") or {}
     if match.get("canonical_name"):
         # نص القاعدة زي ما هو مخزّن، مش صيغة الخط

@@ -10,20 +10,15 @@ import hashlib
 import io
 from dataclasses import dataclass, field
 
-from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from app.providers.ocr.quality_gate import quality_report as _gate_quality_report
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
 
-# حدود الفحص المبدئية (القسم 3): نقطة بداية تتظبط على مجموعة الاختبار
-BLUR_MIN = 90.0
-BRIGHTNESS_MIN = 60.0
-BRIGHTNESS_MAX = 210.0
-GLARE_MAX_RATIO = 0.04
-CONTRAST_MIN = 40.0
-
-_QUALITY_SIDE = 800
-_LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)
+# الحدود بقت في data/quality_gate.json بعد المعايرة على صور مصنّفة
+# (eval/quality/calibrate.py). مفيش أرقام ثابتة هنا خلاص.
 
 
 class ImageRejected(ValueError):
@@ -120,58 +115,16 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
     )
 
 
-def _percentile(histogram: list[int], fraction: float) -> int:
-    total = sum(histogram)
-    if total == 0:
-        return 0
-    target = total * fraction
-    running = 0
-    for value, count in enumerate(histogram):
-        running += count
-        if running >= target:
-            return value
-    return 255
-
-
 def quality_report(data: bytes) -> QualityReport:
-    """قرار واحد: «كمّل» أو «صوّر تاني» مع سبب مفهوم للمستخدم."""
-    with Image.open(io.BytesIO(data)) as image:
-        gray = image.convert("L")
-        longest = max(gray.size)
-        if longest > _QUALITY_SIDE:
-            ratio = _QUALITY_SIDE / float(longest)
-            gray = gray.resize(
-                (max(1, int(gray.width * ratio)), max(1, int(gray.height * ratio))),
-                Image.LANCZOS,
-            )
+    """قرار واحد: «كمّل» أو «صوّر تاني» مع سبب مفهوم للمستخدم.
 
-        # offset=128 عشان لابلاسيان فيه قيم سالبة، والحواف تتقري صح
-        edges = gray.filter(ImageFilter.Kernel((3, 3), _LAPLACIAN, scale=1, offset=128))
-        blur = float(ImageStat.Stat(edges).var[0])
-        brightness = float(ImageStat.Stat(gray).mean[0])
-        histogram = gray.histogram()
-        total = sum(histogram) or 1
-        glare = sum(histogram[250:]) / total
-        contrast = float(_percentile(histogram, 0.95) - _percentile(histogram, 0.05))
-
-    metrics = {
-        "blur_variance": round(blur, 2),
-        "brightness": round(brightness, 2),
-        "glare_ratio": round(glare, 4),
-        "contrast": round(contrast, 2),
-    }
-    warnings: list[dict] = []
-    if blur < BLUR_MIN:
-        warnings.append(
-            {"code": "blurry", "message": "الصورة مش واضحة، صوّر تاني في نور أحسن", "value": metrics["blur_variance"]}
-        )
-    if brightness < BRIGHTNESS_MIN:
-        warnings.append({"code": "too_dark", "message": "الإضاءة ضعيفة", "value": metrics["brightness"]})
-    elif brightness > BRIGHTNESS_MAX:
-        warnings.append({"code": "too_bright", "message": "الإضاءة قوية أوي", "value": metrics["brightness"]})
-    if glare > GLARE_MAX_RATIO:
-        warnings.append({"code": "glare", "message": "فيه انعكاس على الورق", "value": metrics["glare_ratio"]})
-    if contrast < CONTRAST_MIN:
-        warnings.append({"code": "low_contrast", "message": "تباين ضعيف", "value": metrics["contrast"]})
-
-    return QualityReport(passed=not warnings, metrics=metrics, warnings=warnings)
+    المنطق والحدود بقوا في `app.providers.ocr.quality_gate` بعد معايرة على صور
+    حقيقية مصنّفة (`eval/quality`). الملف ده بيفضل الواجهة اللي المسار بينادي
+    عليها، عشان الـroutes والـtests ما تتغيرش.
+    """
+    report = _gate_quality_report(data)
+    return QualityReport(
+        passed=report.passed,
+        metrics=report.metrics,
+        warnings=report.warnings,
+    )

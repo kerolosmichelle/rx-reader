@@ -120,6 +120,31 @@ def strength_from_name(name: str) -> str:
 _ARABIC_LETTER = re.compile(r"[\u0600-\u06FF]")
 
 
+_ARABIC_ABBREVIATION = re.compile(
+    r"[\u0600-\u06FF]\.[\u0600-\u06FF](?:\.[\u0600-\u06FF])*\.?"
+)
+
+
+def arabic_key(text: str) -> str:
+    """مفتاح الاسم العربي للفهرسة، أو "" لو الاسم مش صالح.
+
+    name_ar في القاعدة مش نظيف (كلمات شكل ملزوقة وحروف مفردة)، وفهرسة نص زي
+    ده بتخلي المطابقة العشوائية ممكنة. بنفلتر قبل الفهرسة: ٣ حروف عربية على
+    الأقل، الحروف العربية ≥ 60% من المفتاح، ومش أكتر من حرف مفرد واحد.
+    """
+    cleaned = _ARABIC_ABBREVIATION.sub(" ", text or "")
+    key = name_key(cleaned)
+    if not key:
+        return ""
+    letters = [char for char in key if _ARABIC_LETTER.match(char)]
+    if len(letters) < 3:
+        return ""
+    compact = key.replace(" ", "")
+    if len(letters) / max(1, len(compact)) < 0.6:
+        return ""
+    return key
+
+
 def _is_arabic(text: str) -> bool:
     return bool(_ARABIC_LETTER.search(text or ""))
 
@@ -166,6 +191,9 @@ def name_detail_mismatch(read_name: str, product: Product | None) -> list[str]:
     السطر مش مطابقة مؤكدة.
     """
     if product is None:
+        return []
+    if _is_arabic(read_name) and product.arabic_key == name_key(read_name):
+        # مطابقة عربية مؤكدة: التفاصيل بتتقارن بنفس الاسم، مفيش حاجة ناقصة
         return []
     read = _name_tokens(read_name)
     # الاسم العربي للمنتج جزء من هويته: روشتة عربية لازم تتقارن باسمه العربي
@@ -340,7 +368,7 @@ class MedicineDB:
                 ),
                 strength_from_name=strength_from_name(name_text),
                 name_ar=str(record.get("name_ar") or "").strip(),
-                arabic_key=name_key(str(record.get("name_ar") or "")),
+                arabic_key=arabic_key(str(record.get("name_ar") or "")),
             )
             self.products.append(product)
             self.by_key.setdefault(product.name_key, []).append(product)

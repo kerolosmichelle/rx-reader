@@ -1,8 +1,14 @@
 {
   "_readme": "صور حقيقية مفتوحة الترخيص لمعايرة بوابة الوضوء. الصور نفسها مش في الريبو (eval/quality/images ممنوعة في .gitignore) — السكربت eval/quality/fetch_real.py بينزّلها من Wikimedia Commons بنفس العنوان والترخيص المكتوب هنا. ممنوع أي صورة روشتة مريض حقيقي.",
   "policy": {
-    "allowed_licenses": ["Public domain", "CC0", "CC BY 4.0", "CC BY-SA 3.0", "CC BY-SA 4.0"],
-    "max_width": 1600,
+    "allowed_licenses": [
+      "Public domain",
+      "CC0",
+      "CC BY 4.0",
+      "CC BY-SA 3.0",
+      "CC BY-SA 4.0"
+    ],
+    "max_width": 1280,
     "source": "Wikimedia Commons"
   },
   "images": [

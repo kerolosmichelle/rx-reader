@@ -19,6 +19,7 @@ import hashlib
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -31,16 +32,37 @@ API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "rx-reader-eval/1.0 (quality-gate calibration; local script)"
 
 
+# Wikimedia بترفض الطلبات الكتير بـ429. الباك أوف ده جزء من الاستخدام المحترم.
+_BACKOFF_SECONDS = (5, 15, 30, 60)
+
+
+def _open_with_retry(url: str, timeout: int):
+    """طلب واحد مع إعادة محاولة على 429 و5xx، والـUA فيه اسم السكربت."""
+    last: Exception | None = None
+    for attempt, wait in enumerate((0,) + _BACKOFF_SECONDS):
+        if wait:
+            print(f"  ... انتظار {wait}ث بعد رفض مؤقت", file=sys.stderr)
+            time.sleep(wait)
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 - ثابت
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code not in (429, 500, 502, 503, 504):
+                raise
+        except urllib.error.URLError as exc:
+            last = exc
+    raise RuntimeError(f"تعذّر التنزيل بعد {len(_BACKOFF_SECONDS) + 1} محاولات: {last}")
+
+
 def _get_json(params: dict) -> dict:
     url = API + "?" + urllib.parse.urlencode(params)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - ثابت
+    with _open_with_retry(url, 60) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
 def _download(url: str, target: Path) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310 - ثابت
+    with _open_with_retry(url, 120) as response:
         data = response.read()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
@@ -95,7 +117,7 @@ def fetch(sources: dict, force: bool = False) -> list[str]:
         }
         LOCK.write_text(json.dumps(lock, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"ok {slug}: {len(data)} bytes, {license_name}")
-        time.sleep(1.0)  # احترام حدود Commons API
+        time.sleep(2.0)  # احترام حدود Commons API
 
     return problems
 

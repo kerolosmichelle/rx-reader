@@ -13,7 +13,7 @@ from app.core.image import evaluate_quality, measure_quality, quality_gate, qual
 from tests.conftest import make_blank_image, make_image
 
 BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
-GATE_PATH = BASE_DIR / "data" / "quality_gate.json"
+GATE_PATH = BASE_DIR / "app" / "data" / "quality_gate.json"
 APP_JS = BASE_DIR / "web" / "app.js"
 
 
@@ -21,6 +21,14 @@ APP_JS = BASE_DIR / "web" / "app.js"
 def restore_gate():
     yield
     image_module.set_quality_gate(None)
+
+
+def test_the_gate_file_ships_with_the_app():
+    """الملف لازم يبقى جوه app/ لأن صورة Docker بتنسخ app وweb وscripts بس."""
+    assert GATE_PATH.exists()
+    assert image_module.GATE_PATH == GATE_PATH
+    dockerfile = (BASE_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY app ./app" in dockerfile
 
 
 def test_the_json_file_is_the_only_source():
@@ -58,6 +66,15 @@ def test_the_page_keeps_no_threshold_of_its_own():
     # ولازم تقرا كل مفتاح من اللي السيرفر بيبعته
     for key in ("ink_contrast_min", "ink_ratio_min", "paper_luma_min", "paper_luma_max", "clipped_bright_max", "blur_min"):
         assert key in source, f"{key} مش مقروء في الواجهة"
+
+
+def test_the_page_never_blocks_on_its_own_measurement():
+    """كارت «الصورة مش واضحة» بيتفتح من رد السيرفر بس، مش من قياس المتصفح."""
+    source = APP_JS.read_text(encoding="utf-8")
+    assert source.count('show("step-quality", true)') == 1
+    assert "function showServerQuality" in source
+    # وقياس المتصفح بيظهر كتحذير مش مانع
+    assert "مش بيمنع" in source or "مش مانع" in source
 
 
 def test_a_blank_page_is_blocked_by_the_file_gate():

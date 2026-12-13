@@ -18,7 +18,7 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
 
-GATE_PATH = pathlib.Path(__file__).resolve().parent.parent.parent / "data" / "quality_gate.json"
+GATE_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "quality_gate.json"
 
 _QUALITY_SIDE = 800
 _LAPLACIAN = (0, 1, 0, 1, -4, 1, 0, 1, 0)

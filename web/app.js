@@ -405,23 +405,19 @@ async function onFile(file) {
     const quality = qualityCheck(qualityCanvas);
     state.quality = quality;
 
-    // الرفض (blocking) بس هو اللي بيفتح كارت «الصورة مش واضحة». التحذيرات
-    // (زي الانعكاس) بتتعرض كملاحظة والمستخدم بيكمّل عادي.
+    // الفحص هنا **مش بيمنع** حاجة. السبب: قياس المتصفح مش مطابق 100% لقياس
+    // السيرفر (لابلاسيان على canvas مش LANCZOS زي Pillow)، فأي منع محلي ممكن
+    // يرفض صورة السيرفر كان هيقبلها. القرار النهائي للسيرفر دايمًا، ولو رفض
+    // الصورة بيفتح نفس الكارت بأسبابه وأرقامه وفيه «كمّل على مسؤوليتي».
+    const local = quality.blocking.concat(quality.advisory);
     const note = $("quality-note");
-    if (quality.advisory.length) {
-      note.innerHTML = `تحذير (مش مانع): ${quality.advisory.map((item) => escapeHtml(item.message)).join(" ")}`;
+    if (local.length) {
+      note.innerHTML = `تحذير (مش مانع): ${local.map((item) => escapeHtml(item.message)).join(" ")} السيرفر هو اللي بيقول الكلمة الأخيرة.`;
       note.hidden = false;
     } else {
       note.hidden = true;
     }
-
-    if (!quality.passed) {
-      $("quality-reasons").innerHTML = qualityReasonList(quality.blocking);
-      $("quality-metrics").innerHTML = describeQualityMetrics(quality.metrics);
-      show("step-quality", true);
-    } else {
-      show("step-quality", false);
-    }
+    show("step-quality", false);
   } catch (error) {
     setError("مش قادرين نقرا الصورة دي. جرّب صورة تانية بصيغة JPEG أو PNG.");
     state.prepared = null;

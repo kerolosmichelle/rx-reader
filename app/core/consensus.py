@@ -165,6 +165,7 @@ def compare(
     answers: Iterable[ProviderAnswer],
     consensus_min: int = 2,
     prompt_version: str = "",
+    allow_single_provider: bool = False,
 ) -> ConsensusResult:
     answers = list(answers)
     ok = [a for a in answers if a.ok]
@@ -175,8 +176,18 @@ def compare(
     notes: list[str] = []
     if prompt_version:
         notes.append(f"prompt_version={prompt_version}")
-    if len(ok) == 1:
-        notes.append("قراءة واحدة فقط: كل السطور بتروح unclear لحد ما يبقى فيه قراءتين")
+    single_reader = len(ok) == 1
+    if single_reader:
+        if allow_single_provider:
+            notes.append("قراءة واحدة فقط: كل النتائج منخفضة الثقة وتحتاج مراجعة بشرية")
+        else:
+            notes.append("قراءة واحدة فقط: كل السطور بتروح unclear لحد ما يبقى فيه قراءتين")
+
+    # الافتراضي (allow_single_provider=False) هو نفس السلوك القديم بالحرف:
+    # قراءة واحدة معناها كل سطر في صندوق unclear.
+    required_agreement = (
+        1 if single_reader and allow_single_provider else max(2, consensus_min)
+    )
 
     lines = _lines(ok)
     groups = _group(lines)
@@ -188,7 +199,7 @@ def compare(
         readings_by_provider = {line.provider: line.medicine.name for line in group}
         position = sum(line.index for line in group) / len(group)
 
-        if len(providers) < max(2, consensus_min):
+        if len(providers) < required_agreement:
             reason = (
                 "قراءة واحدة فقط"
                 if len(providers) == 1

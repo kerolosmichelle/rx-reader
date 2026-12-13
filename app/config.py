@@ -42,6 +42,11 @@ def _csv(name: str) -> list[str]:
 
 
 def _path(name: str, default: str) -> Path:
+    """مسار نسبي بيتحسب من جذر المشروع (BASE_DIR) مش من مجلد التشغيل.
+
+    عشان التطبيق يلاقي القاعدة لو اشتغل من أي مكان، زي ما بيتشغل في ويندوز
+    من مجلد تاني أو من مجلد الريبو نفسه.
+    """
     raw = _str(name) or default
     p = Path(raw)
     return p if p.is_absolute() else (BASE_DIR / p)

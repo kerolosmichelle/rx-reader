@@ -251,7 +251,10 @@ async def read_prescription(
         else:
             validation = {
                 "status": "db_unavailable",
-                "note": "قاعدة الأدوية مش موجودة على السيرفر: شغّل scripts/build_db.py",
+                "note": (
+                    "قاعدة الأدوية مش موجودة: الاسم بيتعرض زي ما اتقرا. "
+                    "الملف المفروض في app/data/medicines.db، وشوف MEDS_DB_PATH في .env"
+                ),
                 "match": None,
                 "candidates": [],
                 "ambiguous": False,

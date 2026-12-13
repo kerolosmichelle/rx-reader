@@ -48,10 +48,18 @@ async def lifespan(app: FastAPI):
 
     try:
         app.state.db = MedicineDB(settings.meds_db_path)
-        logger.info("medicine database: %s products", app.state.db.size)
+        logger.info(
+            "medicine database: %s products from %s",
+            app.state.db.size,
+            app.state.db.path,
+        )
     except FileNotFoundError as exc:
         app.state.db = None
         logger.error("%s", exc)
+        logger.error(
+            "التطبيق شغال من غير قاعدة أدوية: الاسم بيتعرض زي ما اتقرا، "
+            "ومن غير مرحلة تانية للمرشحين."
+        )
 
     app.state.store = ExampleStore(settings.examples_dir)
     app.state.cache = Cache(settings.cache_dir, enabled=True)

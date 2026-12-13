@@ -22,7 +22,6 @@ from app.core.image import ImageRejected, prepare_image, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
 from app.core.rerank import decide as rerank_decide
 from app.core.feedback import build_feedback
-from app.core.interactions import build_interaction_feedback
 from app.core.validate import MedicineDB, display_name, validate_medicine
 
 logger = logging.getLogger("roshtaty.read")
@@ -396,9 +395,6 @@ async def read_prescription(
 
     # المراجعة التانية: وجود الاسم وتكرار العلاج — من القاعدة، مش من الإنترنت
     feedback = build_feedback(medicines, db)
-    # جداول التداخل في القاعدة (rx_pairs_avoid / rx_pairs_caution) كانت ملهاش
-    # قارئ: بنضيف بنودها للمراجعة، بنفس شكل بنود الـfeedback
-    feedback = feedback + build_interaction_feedback(medicines, db)
 
     image_id = uuid.uuid4().hex
     image_path: str | None = None

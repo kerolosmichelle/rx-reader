@@ -1,78 +1,103 @@
-"""فحص التداخل بين مواد الروشتة من جداول القاعدة.
+"""فحص التداخل: قراءة جداول القاعدة وتصنيفها، من غير أي عرض للمستخدم.
 
-القاعدة فيها `rx_pairs_avoid` (13) و`rx_pairs_caution` (225): أزواج مواد
-مستخرجة من نشرات FDA (الاقتباس محفوظ مع كل صف)، ومحدش كان بيقراها في أي
-مسار. الفحص هنا بيقارن مواد الروشتة بالأزواج دي ويرجّع بنود للمراجعة.
+القاعدة فيها `rx_pairs_avoid` (13) و`rx_pairs_caution` (225) مستخرجة من نشرات
+FDA. الجداول دي **مش جاهزة للعرض**:
 
-قواعد صريحة:
+- 12 من 13 صف في `rx_pairs_avoid` معلَّمين في القاعدة نفسها (`context_flag`)
+  إنهم مش منع صريح — مثال: Omeprazole + Amoxicillin، وده علاج ثلاثي معتاد.
+- صفوف `caution` كتير منها الاقتباس مش بيذكر الدوا التاني أصلًا، أو صياغته
+  نفي («has not been studied»)، أو اقتباس عن دوا تالت.
 
-- البند اقتراح للمراجعة، مش حكم: `needs_pharmacist` دايمًا True، والاقتباس
-  الإنجليزي بيتحفظ زي ما هو مع مصدره.
-- مفيش تخمين على مستوى الاسم التجاري: المطابقة على `rx_medicine_ingredients`
-  (طبقة المجتمع بس، لأن طبقة الهيئة مفيهاش تركيب).
-- لو الروشتة فيها مادة واحدة، مفيش تداخل أصلًا.
+فالمديول ده **مابيعرضش حاجة**: بيقرا، ويفلتر آليًا، ويطلّع ملف مراجعة لبني
+آدم. أي عرض في الواجهة محتاج تصنيف بشري الأول.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 AVOID = "avoid"
 CAUTION = "caution"
 
-_LABELS = {
-    AVOID: "تداخل لازم يتجنب (من نشرة الدواء)",
-    CAUTION: "تداخل يحتاج حذر (من نشرة الدواء)",
-}
+# صياغة نفي/غياب دليل: الاقتباس بيقول «مفيش دراسة/مفيش تفاعل»، مش تحذير.
+_NEGATION = re.compile(
+    r"(not been (studied|established|evaluated|formally)|no formal|no significant|"
+    r"no clinically (significant|relevant)|there is no|not known|no evidence|"
+    r"has not been|have not been|not been reported)",
+    re.IGNORECASE,
+)
 
 
-def _product_ids(entries: list[dict]) -> list[int]:
-    ids: list[int] = []
-    for entry in entries:
-        product = (entry.get("validation") or {}).get("product") or {}
-        try:
-            product_id = int(product.get("product_id"))
-        except (TypeError, ValueError):
-            continue
-        if product_id not in ids:
-            ids.append(product_id)
-    return ids
+def _name_variants(name: str) -> list[str]:
+    """أشكال اسم المادة اللي ممكن تظهر في الاقتباس.
+
+    «Paracetamol(Acetaminophen)» → paracetamol و acetaminophen.
+    """
+    text = (name or "").strip()
+    variants = {text.lower()}
+    for part in re.split(r"[()/,]+", text):
+        part = part.strip().lower()
+        if len(part) >= 4:
+            variants.add(part)
+    return [variant for variant in variants if len(variant) >= 4]
 
 
-def build_interaction_feedback(entries: list[dict], db: Any) -> list[dict]:
-    """بنود التداخل بين مواد الروشتة، أو [] لو مفيش بيانات كافية."""
-    if db is None or len(entries) < 2:
-        return []
-    product_ids = _product_ids(entries)
-    if len(product_ids) < 2:
-        return []
-    try:
-        pairs = db.interaction_pairs(product_ids)
-    except Exception:  # noqa: BLE001 - الفحص الإضافي مايوقعش الطلب
-        return []
+def quote_mentions(quote: str, name: str) -> bool:
+    text = (quote or "").lower()
+    return any(variant in text for variant in _name_variants(name))
 
-    items: list[dict] = []
-    seen: set[tuple[str, str]] = set()
+
+def is_negation(quote: str) -> bool:
+    return bool(_NEGATION.search(quote or ""))
+
+
+def classify(pair: dict[str, Any]) -> str:
+    """تصنيف صف واحد: excluded / review.
+
+    - avoid: مستبعد دايمًا — القاعدة نفسها بتقول إنه مش منع صريح
+      (`context_flag`)، والكود مش بيقراه، فمفيش صف avoid صالح للعرض النهاردة.
+    - caution: بيتقبل للمراجعة البشرية بس لو الاقتباس بيذكر الدوا التاني
+      بالاسم ومش صياغة نفي.
+    """
+    if str(pair.get("tier") or "") == AVOID:
+        return "excluded"
+    quote = str(pair.get("quote") or "")
+    if not quote_mentions(quote, str(pair.get("second") or "")):
+        return "excluded"
+    if is_negation(quote):
+        return "excluded"
+    return "review"
+
+
+def review_rows(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """الصفوف اللي محتاجة مراجعة بشرية، بلا تكرار وبالاقتباس الكامل."""
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
     for pair in pairs:
-        names = tuple(sorted((str(pair.get("first") or ""), str(pair.get("second") or ""))))
-        if not all(names) or names in seen:
+        if classify(pair) != "review":
             continue
-        seen.add(names)
+        first, second = str(pair.get("first") or ""), str(pair.get("second") or "")
+        if not first or not second:
+            continue
+        quote = " ".join(str(pair.get("quote") or "").split())
+        key = (first, second, quote)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(pair)
+    return rows
+
+
+def pair_count(pairs: list[dict[str, Any]]) -> int:
+    return len({tuple(sorted((str(p.get("first") or ""), str(p.get("second") or "")))) for p in pairs})
+
+
+def summary(pairs: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {"total": len(pairs), "avoid": 0, "caution": 0, "excluded": 0, "review": 0}
+    for pair in pairs:
         tier = str(pair.get("tier") or CAUTION)
-        items.append(
-            {
-                "kind": "interaction",
-                "title": f"«{names[0]}» و«{names[1]}»: {_LABELS.get(tier, _LABELS[CAUTION])}",
-                "detail": (
-                    "الزوج ده موجود في جداول التداخل اللي جوه القاعدة، والاقتباس تحت "
-                    "من النشرة نفسها. راجع مع الصيدلي قبل الصرف."
-                ),
-                "names": [names[0], names[1]],
-                "products": [],
-                "tier": tier,
-                "quote": str(pair.get("quote") or ""),
-                "label_section": str(pair.get("label_section") or ""),
-                "needs_pharmacist": True,
-            }
-        )
-    return items
+        if tier in counts:
+            counts[tier] += 1
+        counts[classify(pair)] += 1
+    return counts

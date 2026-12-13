@@ -12,7 +12,7 @@ def test_read_returns_table_with_agreement(post_image):
     assert body["stats"]["providers_ok"] == 3
     assert body["stats"]["providers_failed"] == 0
     assert body["unclear"] == []
-    assert body["prompt_version"] == "reader_v1"
+    assert body["prompt_version"] == "reader_v2"
     augmentin = body["medicines"][0]
     assert augmentin["validation"]["status"] == "in_db"
     assert augmentin["confidence"] in {"high", "medium"}

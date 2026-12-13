@@ -1,0 +1,29 @@
+# اللي مش داخل الصورة: بيئة التطوير، الأسرار، ومجموعة التقييم (١٠٠ صورة مش
+# محتاجة داخل الصورة). قاعدة الأدوية في app/data/medicines.db داخلة عادي.
+.git
+.github
+.venv
+venv
+.env
+.env.*
+!.env.example
+cache
+app/data/sessions
+app/data/examples/*.jpg
+app/data/examples/*.jpeg
+app/data/examples/*.png
+app/data/examples/pending
+eval
+tests
+docs
+samples
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+requirements-dev.txt
+requirements.lock.txt
+Dockerfile
+.dockerignore
+run.sh
+run.bat

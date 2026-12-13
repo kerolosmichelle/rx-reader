@@ -1,4 +1,9 @@
-# روشتي v2 — قارئ روشتات
+# روشتي v3 — قارئ روشتات (base نضيف)
+
+> **الريبو ده هو الـ base الجديد النضيف.** التطبيق القديم والـ bridge لسه في ريبو
+> تاني: [Roshtaty-Prescription-reader](https://github.com/kerolosmichelle/Roshtaty-Prescription-reader)،
+> ومحدش فيهم اتغير ولا اتمسح. المشروع هنا مستقل بذاته ومش بيتشارك أي كود معاهم.
+
 
 باك اند واحد بـ FastAPI، صفحة واحدة، وقاعدة SQLite. بياخد صورة روشتة واحدة
 ويرجّع جدول أدوية، وصندوق «مش مقروء» لكل حاجة مش واضحة، وحالة تحقق لكل اسم
@@ -25,8 +30,8 @@
 ## ٢. التشغيل في ٥ دقايق
 
 ```bash
-git clone <repo-url> roshtaty-v2
-cd roshtaty-v2
+git clone https://github.com/kerolosmichelle/rx-reader.git roshtaty-v3
+cd roshtaty-v3
 
 python -m venv .venv
 source .venv/bin/activate        # ويندوز: .venv\Scripts\activate

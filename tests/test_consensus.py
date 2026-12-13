@@ -115,6 +115,42 @@ def test_brand_family_names_group_together():
     assert len(result.medicines) == 1
 
 
+def test_a_name_family_with_a_distinguishing_marker_is_not_one_row():
+    """P1-6: Ketofan و Ketofan Plus منتجين مختلفين، مش سطر واحد.
+
+    قبل الإصلاح: سطر واحد `Ketofan` بثلاث providers وثقة medium ومفيش unclear.
+    """
+    ketofan = {**PANADOL, "name": "Ketofan", "strength": "100 mg"}
+    plus = {**PANADOL, "name": "Ketofan Plus", "strength": "100 mg"}
+    result = compare(
+        [answer("a", [ketofan]), answer("b", [plus]), answer("c", [ketofan])], consensus_min=2
+    )
+    assert [row.name for row in result.medicines] == ["Ketofan"]
+    assert result.medicines[0].providers == ["a", "c"]
+    assert [item.text for item in result.unclear] == ["Ketofan Plus"]
+    assert result.medicines[0].confidence == "medium"
+
+
+def test_a_different_number_in_the_name_is_not_one_row():
+    low = {**PANADOL, "name": "Ketofan 100"}
+    high = {**PANADOL, "name": "Ketofan 200"}
+    result = compare(
+        [answer("a", [low]), answer("b", [high]), answer("c", [low])], consensus_min=2
+    )
+    assert [row.name for row in result.medicines] == ["Ketofan 100"]
+    assert [item.text for item in result.unclear] == ["Ketofan 200"]
+
+
+def test_every_distinguishing_marker_splits_the_family():
+    base = {**PANADOL, "name": "Ketofan"}
+    for marker in ("SR", "MR", "XR", "CR", "Forte", "Plus", "Duo", "Retard", "Max", "Junior", "Baby", "Infant", "Adult"):
+        other = {**PANADOL, "name": f"Ketofan {marker}"}
+        result = compare([answer("a", [base]), answer("b", [other])], consensus_min=2)
+        # قراية واحدة لكل منتج: مفيش سطر، والاتنين في unclear
+        assert result.medicines == [], marker
+        assert sorted(item.text for item in result.unclear) == sorted(["Ketofan", f"Ketofan {marker}"]), marker
+
+
 def test_rows_follow_page_order():
     result = compare(
         [answer("a", [PANADOL, AUGMENTIN]), answer("b", [PANADOL, AUGMENTIN])], consensus_min=2

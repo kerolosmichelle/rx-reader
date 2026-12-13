@@ -5,18 +5,25 @@ const MAX_SIDE = 1600;
 const JPEG_QUALITY = 0.85;
 const SLOW_HINT_AFTER_S = 20;
 
-// حدود بوابة الوضوء. لازم تتزامن مع الباك اند (app/core/image.py) وإلا الواجهة
-// هتقول للمستخدم حاجة والخدمة تعمل حاجة تانية. المعايرة (2026-12-13):
-// ink_contrast >= 45، ink_ratio >= 0.004، paper_luma 100-246، clipped <= 0.24،
-// blur >= 80. الانعكاس (glare) بقى تحذير مش رفض.
+// حدود بوابة الوضوء - منسوخة سطر بسطر من app/providers/ocr/quality_gate.py
+// ومن data/quality_gate.json (v2، معايرة 2026-12-13). المصدر الرسمي هو الملف
+// في الباك اند؛ أي تغيير في الحدود لازم يتعمل في الاتنين، وإلا الواجهة هتقول
+// للمستخدم حاجة والخدمة تعمل حاجة تانية. السيرفر هو المرجع في الآخر: أي 422
+// بيرجع من /api/v1/read بيتعرض برسايله وأرقامه زي ما هي.
 const QUALITY = {
-  blurMin: 80,
-  inkContrastMin: 45,
-  inkRatioMin: 0.004,
-  paperLumaMin: 100,
-  paperLumaMax: 246,
-  clippedMax: 0.24,
-  glareWarnRatio: 0.04,
+  blocking: {
+    inkContrastMin: 45.0,
+    inkRatioMin: 0.004,
+    paperLumaMin: 100.0,
+    paperLumaMax: 246.0,
+    clippedBrightMax: 0.24,
+    blurMin: 80.0,
+  },
+  advisory: {
+    blurSoftMax: 125.0,
+    inkContrastSoftMin: 60.0,
+    glareMax: 0.05,
+  },
 };
 
 const FIELDS = ["name", "strength", "form", "dose", "frequency", "duration"];
@@ -39,16 +46,17 @@ const ERROR_KIND_LABELS = {
   unknown: "خطأ غير معروف",
 };
 
+// احتياطي بس: الرسايل نفسها بتيجي من البوابة (نفس كلام السيرفر). المفاتيح
+// دي بتستخدم لو كود جديد ظهر قبل ما الواجهة تتحدث.
 const QUALITY_LABELS = {
-  blurry: "الصورة مهزوزة أو مش واضحة",
+  no_ink: "مفيش كتابة واضحة في الصورة",
   too_dark: "الإضاءة ضعيفة",
-  too_bright: "الإضاءة قوية أوي",
+  too_bright: "الإضاءة قوية أوي والورق محروق",
+  low_contrast: "تباين ضعيف بين الحبر والورق",
+  blurry: "الصورة مش واضحة",
+  soft_focus: "الصورة طرية شوية",
+  faint_ink: "الكتابة باهتة شوية",
   glare: "فيه انعكاس على الورق",
-  low_contrast: "تباين الحبر مع الورق ضعيف",
-  ink_flat: "تباين الحبر مع الورق ضعيف",
-  ink_sparse: "الحبر قليل أوي في الصفحة، اتأكد إنها صفحة روشتة",
-  clipped: "فيه أجزاء محروقة (أبيض أو أسود زيادة)",
-  paper_luma: "لون الورق نفسه بعيد عن المدى المقبول",
 };
 
 const state = {
@@ -158,6 +166,26 @@ async function prepare(file) {
   return { blob, canvas };
 }
 
+/* فحص الوضوء بيتم على نفس البايتات اللي هتتبعت للسيرفر (JPEG بعد التصغير)،
+   مش على بكسلات الـ canvas الأصلية: ضغط JPEG بيغيّر تفاصيل الحواف، والحدّة
+   بتتقاس على الحواف. ده بيقرّب أرقام المتصفح من أرقام الباك اند. */
+async function decodeForQuality(blob, side = 800) {
+  const bitmap = await loadBitmap(blob);
+  const width = bitmap.width || bitmap.naturalWidth;
+  const height = bitmap.height || bitmap.naturalHeight;
+  const scale = Math.min(1, side / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  // التصغير بجودة عالية: الباك اند بيصغّر بـ LANCZOS، والفرق في إعادة
+  // التشكيل بيفرق في قياس الحدّة (لابلاسيان).
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 function grayscale(canvas, side = 800) {
   const scale = Math.min(1, side / Math.max(canvas.width, canvas.height));
   const small = document.createElement("canvas");
@@ -199,96 +227,113 @@ function histogramOf(gray) {
   return histogram;
 }
 
-/* عتبة أوتسو: بتفصل الحبر عن الورق من هيستوجرام الصورة نفسها، فالتباين
-   بيتقاس على الحبر مش على الورق (زي الباك اند). */
-function otsuThreshold(histogram, total) {
-  let sumAll = 0;
-  for (let value = 0; value < 256; value += 1) sumAll += value * histogram[value];
-  let sumBackground = 0;
-  let weightBackground = 0;
-  let best = 0;
-  let bestVariance = -1;
+/* نفس `_percentile` في الباك اند: أول قيمة التراكم بتوصل النسبة المطلوبة. */
+function percentileFromHistogram(histogram, total, fraction) {
+  if (!total) return 0;
+  const target = total * fraction;
+  let running = 0;
   for (let value = 0; value < 256; value += 1) {
-    weightBackground += histogram[value];
-    if (!weightBackground) continue;
-    const weightForeground = total - weightBackground;
-    if (!weightForeground) break;
-    sumBackground += value * histogram[value];
-    const meanBackground = sumBackground / weightBackground;
-    const meanForeground = (sumAll - sumBackground) / weightForeground;
-    const between = weightBackground * weightForeground * (meanBackground - meanForeground) ** 2;
-    if (between > bestVariance) {
-      bestVariance = between;
-      best = value;
-    }
+    running += histogram[value];
+    if (running >= target) return value;
   }
-  return best;
+  return 255;
+}
+
+const round2 = (value) => Math.round(value * 100) / 100;
+const round4 = (value) => Math.round(value * 10000) / 10000;
+const round5 = (value) => Math.round(value * 100000) / 100000;
+
+/* نفس `measure()` في app/providers/ocr/quality_gate.py:
+   الورق = الوسيط العلوي (p80)، الحبر = p1، والتباين = الفرق بينهم.
+   نسبة الحبر بتتحسب على البكسلات الأغمق من (الورق - 40).
+
+   الصيغ والحدود متماثلة، لكن المتصفح مش بيعمل LANCZOS زي Pillow، فقياس
+   الحدّة (لابلاسيان) بيفرق: على ٤ صور قياس الفرق كان 1.5% في صورة، و35%
+   في التانية. paper_luma بيطلع مطابق، وink_ratio وink_contrast بيفرقوا
+   ~2% و~6%. عشان كده الفحص هنا تحذيري: السيرفر هو اللي بيقول الكلمة الأخيرة،
+   وكارت «الصورة مش واضحة» فيه زرار «كمّل على مسؤوليتي» دايمًا. */
+function measureQuality(canvas) {
+  const small = grayscale(canvas);
+  const histogram = histogramOf(small.gray);
+  const total = small.gray.length || 1;
+  const blur = laplacianVariance(small);
+
+  const paper = percentileFromHistogram(histogram, total, 0.8);
+  const ink = percentileFromHistogram(histogram, total, 0.01);
+  const inkCut = Math.max(0, Math.trunc(paper - 40));
+  let inkPixels = 0;
+  for (let value = 0; value < inkCut; value += 1) inkPixels += histogram[value];
+  let clippedBright = 0;
+  for (let value = 250; value < 256; value += 1) clippedBright += histogram[value];
+  let sum = 0;
+  for (let i = 0; i < small.gray.length; i += 1) sum += small.gray[i];
+
+  return {
+    blur_variance: round2(blur),
+    paper_luma: round2(paper),
+    ink_luma: round2(ink),
+    ink_contrast: round2(paper - ink),
+    ink_ratio: round5(inkPixels / total),
+    clipped_bright_ratio: round4(clippedBright / total),
+    glare_ratio: round4(clippedBright / total),
+    brightness: round2(sum / total),
+    contrast: round2(
+      percentileFromHistogram(histogram, total, 0.95) - percentileFromHistogram(histogram, total, 0.05),
+    ),
+  };
+}
+
+/* نفس `evaluate()`: المانع بيرفض، والتحذير بيكمّل. الترتيب والكلام زي الباك اند. */
+function evaluateQuality(metrics) {
+  const blocking = QUALITY.blocking;
+  const advisory = QUALITY.advisory;
+  const warnings = [];
+  const add = (code, message, value, isBlocking) => {
+    warnings.push({ code, message, value, blocking: isBlocking });
+  };
+
+  if (metrics.ink_ratio < blocking.inkRatioMin) {
+    add("no_ink", "مفيش كتابة واضحة في الصورة. قرّب الورقة من الكاميرا وصوّرها تاني.", metrics.ink_ratio, true);
+  }
+  if (metrics.paper_luma < blocking.paperLumaMin) {
+    add("too_dark", "الإضاءة ضعيفة. صوّر في نور أحسن.", metrics.paper_luma, true);
+  } else if (metrics.paper_luma > blocking.paperLumaMax || metrics.clipped_bright_ratio > blocking.clippedBrightMax) {
+    add("too_bright", "الإضاءة قوية أوي والورق محروق. بعّد الإضاءة عن الورق.", metrics.paper_luma, true);
+  }
+  if (metrics.ink_contrast < blocking.inkContrastMin) {
+    add("low_contrast", "تباين ضعيف بين الحبر والورق. صوّر في نور أحسن أو من غير فلاش.", metrics.ink_contrast, true);
+  }
+  if (metrics.blur_variance < blocking.blurMin) {
+    add("blurry", "الصورة مش واضحة، صوّر تاني في نور أحسن وثبّت الإيد.", metrics.blur_variance, true);
+  }
+
+  // تحذيرات مش مانعة: بتتنبأ للمستخدم من غير ما تقفل الطريق
+  if (blocking.blurMin <= metrics.blur_variance && metrics.blur_variance < advisory.blurSoftMax) {
+    add("soft_focus", "الصورة طرية شوية. لو القراءة طلعت ناقصة جرّب صورة تانية.", metrics.blur_variance, false);
+  }
+  if (blocking.inkContrastMin <= metrics.ink_contrast && metrics.ink_contrast < advisory.inkContrastSoftMin) {
+    add("faint_ink", "الكتابة باهتة شوية، راجع النتيجة قبل ما تعتمدها.", metrics.ink_contrast, false);
+  }
+  if (metrics.glare_ratio > advisory.glareMax) {
+    add("glare", "فيه انعكاس على الورق، راجع النتيجة قبل ما تعتمدها.", metrics.glare_ratio, false);
+  }
+
+  return {
+    passed: !warnings.some((warning) => warning.blocking),
+    metrics,
+    warnings,
+    blocking: warnings.filter((warning) => warning.blocking),
+    advisory: warnings.filter((warning) => !warning.blocking),
+  };
 }
 
 function qualityCheck(canvas) {
-  const small = grayscale(canvas);
-  const blur = laplacianVariance(small);
-  const histogram = histogramOf(small.gray);
-  const total = small.gray.length;
-  const threshold = otsuThreshold(histogram, total);
-
-  let inkCount = 0;
-  let inkSum = 0;
-  let paperCount = 0;
-  let paperSum = 0;
-  for (let value = 0; value < 256; value += 1) {
-    const count = histogram[value];
-    if (!count) continue;
-    if (value < threshold) {
-      inkCount += count;
-      inkSum += value * count;
-    } else {
-      paperCount += count;
-      paperSum += value * count;
-    }
-  }
-
-  const paperLuma = paperCount ? paperSum / paperCount : 0;
-  const inkLuma = inkCount ? inkSum / inkCount : 0;
-  const inkRatio = inkCount / total;
-  const inkContrast = paperLuma - inkLuma;
-  let blown = 0;
-  for (let value = 250; value < 256; value += 1) blown += histogram[value];
-  let crushed = 0;
-  for (let value = 0; value <= 5; value += 1) crushed += histogram[value];
-  const glare = blown / total;
-  const clipped = (blown + crushed) / total;
-
-  const blocking = [];
-  const warnings = [];
-  if (blur < QUALITY.blurMin) blocking.push({ code: "blurry" });
-  if (paperLuma < QUALITY.paperLumaMin) blocking.push({ code: "too_dark" });
-  else if (paperLuma > QUALITY.paperLumaMax) blocking.push({ code: "too_bright" });
-  if (inkRatio < QUALITY.inkRatioMin) blocking.push({ code: "ink_sparse" });
-  if (inkContrast < QUALITY.inkContrastMin) blocking.push({ code: "ink_flat" });
-  if (clipped > QUALITY.clippedMax) blocking.push({ code: "clipped" });
-  // الانعكاس تحذير بس: مش بيمنع القراءة
-  if (glare > QUALITY.glareWarnRatio) warnings.push({ code: "glare" });
-
-  return {
-    passed: blocking.length === 0,
-    blocking,
-    warnings,
-    metrics: {
-      blur_variance: Math.round(blur),
-      paper_luma: Math.round(paperLuma),
-      ink_luma: Math.round(inkLuma),
-      ink_ratio: Number(inkRatio.toFixed(4)),
-      ink_contrast: Math.round(inkContrast),
-      clipped: Number(clipped.toFixed(4)),
-      glare_ratio: Number(glare.toFixed(4)),
-    },
-  };
+  return evaluateQuality(measureQuality(canvas));
 }
 
 function qualityReasonList(items) {
   return items
-    .map((item) => `<li>${escapeHtml(QUALITY_LABELS[item.code] || item.code)}</li>`)
+    .map((item) => `<li>${escapeHtml(item.message || QUALITY_LABELS[item.code] || item.code)}</li>`)
     .join("");
 }
 
@@ -299,8 +344,8 @@ function describeQualityMetrics(metrics) {
   if (metrics.ink_ratio !== undefined) parts.push(`نسبة الحبر ${ltr(metrics.ink_ratio)}`);
   if (metrics.paper_luma !== undefined) parts.push(`لون الورق ${ltr(metrics.paper_luma)}`);
   if (metrics.blur_variance !== undefined) parts.push(`الحدّة ${ltr(metrics.blur_variance)}`);
-  if (metrics.clipped !== undefined) parts.push(`أجزاء محروقة ${ltr(metrics.clipped)}`);
-  if (metrics.glare_ratio !== undefined) parts.push(`الانعكاس ${ltr(Number(metrics.glare_ratio).toFixed(2))}`);
+  if (metrics.clipped_bright_ratio !== undefined) parts.push(`أجزاء محروقة ${ltr(metrics.clipped_bright_ratio)}`);
+  if (metrics.glare_ratio !== undefined) parts.push(`الانعكاس ${ltr(metrics.glare_ratio)}`);
   return parts.join(" · ");
 }
 
@@ -341,14 +386,15 @@ async function onFile(file) {
     $("preview").src = URL.createObjectURL(blob);
     show("preview-wrap", true);
 
-    const quality = qualityCheck(canvas);
+    const qualityCanvas = await decodeForQuality(blob);
+    const quality = qualityCheck(qualityCanvas);
     state.quality = quality;
 
     // الرفض (blocking) بس هو اللي بيفتح كارت «الصورة مش واضحة». التحذيرات
     // (زي الانعكاس) بتتعرض كملاحظة والمستخدم بيكمّل عادي.
     const note = $("quality-note");
-    if (quality.warnings.length) {
-      note.innerHTML = `تحذير (مش مانع): ${quality.warnings.map((item) => escapeHtml(QUALITY_LABELS[item.code] || item.code)).join("، ")}.`;
+    if (quality.advisory.length) {
+      note.innerHTML = `تحذير (مش مانع): ${quality.advisory.map((item) => escapeHtml(item.message)).join(" ")}`;
       note.hidden = false;
     } else {
       note.hidden = true;
@@ -494,7 +540,7 @@ function describeFailure(status, body) {
       return {
         title: "الصورة مش واضحة",
         message: "السيرفر رفض الصورة قبل ما يقراها. صوّر تاني في نور أحسن، أو كمّل على مسؤوليتك.",
-        items: (detail.warnings || []).map((warning) => QUALITY_LABELS[warning.code] || warning.code),
+        items: (detail.warnings || []).map((warning) => warning.message || QUALITY_LABELS[warning.code] || warning.code),
         detail: describeQualityMetrics(detail.metrics),
       };
     }

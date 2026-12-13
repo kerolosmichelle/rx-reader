@@ -291,7 +291,6 @@ def main() -> int:
             f"- المرحلة التانية (DB_RERANK): {meta.get('db_rerank')} · "
             f"سُئل {rerank.get('asked', 0)} · اتقبل {rerank.get('accepted', 0)} · "
             f"اترفض {rerank.get('rejected', 0)}",
-            f"- متوسط الزمن للصفحة: {meta.get('mean_ms')} ms",
             "",
         ]
     if mock_run:

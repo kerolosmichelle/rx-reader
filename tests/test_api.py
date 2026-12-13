@@ -128,12 +128,26 @@ def test_correction_for_unknown_image_is_404(client):
         response = api.post(
             "/api/v1/corrections",
             json={
-                "image_id": "nope",
+                "image_id": "0" * 32,
                 "corrected_result": {"medicines": [], "unclear": [], "notes": ""},
                 "consent": "none",
             },
         )
         assert response.status_code == 404
+
+
+def test_correction_rejects_path_traversal_image_id(client):
+    with client("agree") as api:
+        response = api.post(
+            "/api/v1/corrections",
+            json={
+                "image_id": "../../.env",
+                "corrected_result": {"medicines": [], "unclear": [], "notes": ""},
+                "consent": "none",
+            },
+        )
+
+    assert response.status_code == 422
 
 
 def test_bad_consent_is_rejected(client):

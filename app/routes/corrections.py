@@ -43,7 +43,8 @@ class CorrectionResult(BaseModel):
 
 
 class CorrectionIn(BaseModel):
-    image_id: str
+    # IDs come from uuid.uuid4().hex; constrain them before using in a path.
+    image_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     corrected_result: CorrectionResult
     consent: str = "none"
     doctor_style: str | None = None

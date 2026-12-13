@@ -142,7 +142,24 @@ def arabic_key(text: str) -> str:
     compact = key.replace(" ", "")
     if len(letters) / max(1, len(compact)) < 0.6:
         return ""
-    return key
+    # حرف عربي مفرد بعد شيل الاختصار المنقوط (س.ج -> س) مش بيمطابق حاجة وبيخلي
+    # المفتاح كله بلا فايدة. بنشيله من مفتاح العربي بس: name_key العامة بتفضل
+    # زي ما هي عشان المسار اللاتيني ما يتأثرش.
+    tokens = [
+        token
+        for token in key.split()
+        if not (len(token) == 1 and _ARABIC_LETTER.match(token))
+    ]
+    return " ".join(tokens)
+
+
+_ARABIC_PUNCT = re.compile(r"[^\w\u0600-\u06FF]+", re.UNICODE)
+
+
+def _arabic_compact(text: str) -> str:
+    """الاسم العربي مضغوط للمقارنة الكاملة: من غير مسافات ولا ترقيم."""
+    folded = ascii_digits(fold_arabic((text or "").strip()))
+    return _ARABIC_PUNCT.sub("", folded)
 
 
 def _is_arabic(text: str) -> bool:
@@ -425,6 +442,8 @@ class MedicineDB:
 
     def lookup(self, name: str, strength: str = "", form: str = "") -> Match:
         key = name_key(name)
+        # الاسم العربي ليه مفتاحه المنظّف: «بروفوسول 30 س.ج» -> «بروفوسول»
+        arabic = arabic_key(name) if _is_arabic(name) else ""
         if not key:
             return Match()
 
@@ -443,9 +462,15 @@ class MedicineDB:
 
         for product in self.by_key.get(key, []):
             add(product, EXACT_SCORE, "exact")
-        for product in self.by_arabic_key.get(key, []):
-            # الاسم العربي مطابقة كاملة كمان: نفس القواعد ونفس الحدود
-            add(product, EXACT_SCORE, "exact")
+        if arabic:
+            # الاسم العربي مطابقة كاملة كمان: نفس القواعد ونفس الحدود.
+            # المفتاح العربي بيتحسب بنفس التنظيف اللي الفهرس اتبنى بيه، وأكتر من
+            # منتج ممكن يتشاركوا نفس المفتاح (Profusol 10/20/30)، فبنفضّل اللي
+            # اسمه العربي الكامل هو اللي اتقرا بالظبط.
+            read_compact = _arabic_compact(name)
+            for product in self.by_arabic_key.get(arabic, []):
+                same_full_name = _arabic_compact(product.name_ar) == read_compact
+                add(product, EXACT_SCORE if same_full_name else 0.99, "exact")
 
         for product in self.products:
             if product.name_key == key:
@@ -454,16 +479,16 @@ class MedicineDB:
                 add(product, BRAND_FAMILY_SCORE, "brand_family")
 
         # fuzzy عربي: نفس الفلترة بس على المفتاح العربي (لو الاسم المقروء عربي)
-        if _is_arabic(key):
+        if arabic:
             for product in self.products:
                 other = product.arabic_key
-                if not other or other == key:
+                if not other or other == arabic:
                     continue
-                if abs(len(other) - len(key)) > 3:
+                if abs(len(other) - len(arabic)) > 3:
                     continue
-                if other[:1] != key[:1]:
+                if other[:1] != arabic[:1]:
                     continue
-                score = 1.0 - levenshtein(key, other) / max(len(key), len(other))
+                score = 1.0 - levenshtein(arabic, other) / max(len(arabic), len(other))
                 if score >= FUZZY_MIN:
                     add(product, min(0.99, score), "fuzzy")
 
@@ -481,7 +506,7 @@ class MedicineDB:
                 add(product, min(0.99, score), "fuzzy")
 
         if not scored:
-            return self._suggestions(key)
+            return self._suggestions(key, arabic)
 
         # الطبقة المجتمعية أولا عند التعادل، لأنها اللي فيها التركيب
         ranked = sorted(
@@ -530,16 +555,16 @@ class MedicineDB:
             ambiguous=ambiguous,
         )
 
-    def _suggestions(self, key: str) -> Match:
+    def _suggestions(self, key: str, arabic: str = "") -> Match:
         """الاسم مش موجود: أقرب ٣ أسماء بشرط تشابه ≥ 0.70، كاقتراح بس."""
         scored: list[tuple[float, Product]] = []
         for product in self.products:
-            other = product.arabic_key if _is_arabic(key) else product.name_key
+            other = product.arabic_key if arabic else product.name_key
             if not other:
                 continue
             if abs(len(other) - len(key)) > 4:
                 continue
-            score = similarity(key, other)
+            score = similarity(arabic or key, other)
             if score >= SUGGESTION_MIN:
                 scored.append((score, product))
         scored.sort(key=lambda item: -item[0])

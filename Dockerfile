@@ -22,6 +22,10 @@ COPY app ./app
 COPY web ./web
 COPY scripts ./scripts
 
+# حدود بوابة الوضوء مصدرها الوحيد data/quality_gate.json، والـ/api/v1/health
+# بيرجّعها للواجهة. من غير الملف ده السيرفر بيرد 500 على /health.
+COPY data/quality_gate.json ./data/quality_gate.json
+
 # مجلدات الكتابة وقت التشغيل (الجلسات والكاش) بتخصّ مستخدم غير root
 RUN useradd --create-home --uid 10001 roshtaty \
     && mkdir -p /app/cache /app/app/data/sessions \

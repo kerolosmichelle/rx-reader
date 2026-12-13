@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "fix/**", "feat/**", "chore/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff + JS + shell)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install lint tools
+        run: python -m pip install ruff==0.17.7
+      - name: Ruff (أخطاء بنيوية وأسماء غير معرّفة)
+        run: ruff check . --select E9,F63,F7,F82,F821
+      - name: JavaScript syntax
+        run: node --check web/app.js
+      - name: Shell scripts syntax
+        run: bash -n run.sh
+      - name: Run scripts compile
+        run: python -m compileall -q scripts
+
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run tests
+        run: python -m pytest -q
+
+  docker:
+    name: Docker image builds and answers /api/v1/health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image
+        run: docker build -t roshtaty:ci .
+      - name: Start container
+        run: docker run -d --name roshtaty-ci -p 8000:8000 roshtaty:ci
+      - name: Wait for health
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/health > /dev/null; then
+              echo "health ok after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "container did not become healthy"
+          docker logs roshtaty-ci
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs roshtaty-ci || true

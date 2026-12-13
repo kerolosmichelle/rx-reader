@@ -25,6 +25,7 @@ async def health(request: Request):
             "path": str(settings.meds_db_path),
             "available": db is not None,
             "products": db.size if db is not None else 0,
+            "validation_cache": db.validation_cache_stats() if db is not None else None,
             "gaps": db.data_gaps() if db is not None else [],
         },
         "examples": {"count": len(examples)},

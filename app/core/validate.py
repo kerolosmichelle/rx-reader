@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -21,6 +22,10 @@ from app.core.normalize import (
     normalize_form,
     similarity,
 )
+
+# كاش التحقق: نفس السطر في نفس الصفحة (أو الصفحة اللي بعدها) ما يتحسبش تاني.
+# الحد بيمنع الكاش إنه يكبر بلا سقف على سيرفر شغال أسابيع.
+VALIDATION_CACHE_MAX = 2048
 
 # حدود المطابقة (القسم 7)
 EXACT_SCORE = 1.00
@@ -143,6 +148,10 @@ class MedicineDB:
             raise FileNotFoundError(missing_database_message(self.path))
         self.products: list[Product] = []
         self.by_key: dict[str, list[Product]] = {}
+        # كاش التحقق: المفتاح هو المدخلات الخام، والقيمة نتيجة validate_medicine
+        self.validation_cache: dict[tuple[str, str, str], dict] = {}
+        self.validation_cache_hits = 0
+        self.validation_cache_misses = 0
         self._load()
 
     def product_by_id(self, product_id: int) -> Product | None:
@@ -244,6 +253,17 @@ class MedicineDB:
     @property
     def size(self) -> int:
         return len(self.products)
+
+    def validation_cache_stats(self) -> dict:
+        """حالة كاش التحقق — بتتقرا من /api/v1/health."""
+        total = self.validation_cache_hits + self.validation_cache_misses
+        return {
+            "size": len(self.validation_cache),
+            "max": VALIDATION_CACHE_MAX,
+            "hits": self.validation_cache_hits,
+            "misses": self.validation_cache_misses,
+            "hit_rate": round(self.validation_cache_hits / total, 3) if total else 0.0,
+        }
 
     def data_gaps(self) -> list[str]:
         connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
@@ -492,7 +512,32 @@ def resolve_strength_row(match, written_strength: str, db: MedicineDB):
 
 
 def validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -> dict:
-    """حالة التحقق اللي بتتعرض جنب كل اسم في الجدول."""
+    """حالة التحقق اللي بتتعرض جنب كل اسم في الجدول (من الكاش لو اتسألت قبل كده).
+
+    نفس السطر بيتسأل أكتر من مرة: مرة للعرض، ومرة تانية لما المرحلة التانية
+    تأكد اسم، ومرة لكل صفحة فيها نفس الدوا. البحث في قاعدة 14,770 منتج أغلى
+    حاجة في المسار، فبنحفظ النتيجة على المفتاح الخام (الاسم والتركيز والشكل
+    زي ما دخلوا). النتيجة بترجع كوبي، فأي حد بيعدّل فيها ما يلوثش الكاش.
+    """
+    key = ((row_name or "").strip(), (strength or "").strip(), (form or "").strip())
+    cache = getattr(db, "validation_cache", None)
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            db.validation_cache_hits += 1
+            return copy.deepcopy(hit)
+        db.validation_cache_misses += 1
+    result = _validate_medicine(row_name, strength, form, db)
+    if cache is not None:
+        if len(cache) >= VALIDATION_CACHE_MAX:
+            # أقدم مدخل بيتشال (dict بيحفظ ترتيب الإدخال)
+            cache.pop(next(iter(cache)), None)
+        cache[key] = copy.deepcopy(result)
+    return result
+
+
+def _validate_medicine(row_name: str, strength: str, form: str, db: MedicineDB) -> dict:
+    """التحقق الفعلي من القاعدة (من غير كاش)."""
     strength_check = check_strength_unit(strength, normalize_form(form))
     if not strength_check.ok and "خطأ قراءة" in strength_check.note:
         return {

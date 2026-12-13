@@ -26,6 +26,11 @@ body {
 header, footer { padding: 24px 16px; text-align: center; }
 header h1 { margin: 0 0 4px; font-size: 28px; }
 .tagline, footer p { margin: 0; color: var(--muted); font-size: 14px; }
+.mode-banner {
+  max-width: 760px; margin: 12px auto 0; padding: 10px 14px;
+  border: 1px solid var(--warn-line); border-radius: 10px;
+  background: var(--warn-bg); color: #6b4600; font-size: 14px; font-weight: 600;
+}
 
 main { max-width: 900px; margin: 0 auto; padding: 0 16px 40px; }
 

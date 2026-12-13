@@ -72,12 +72,14 @@ _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$", re.MULTILINE)
 
 
 def extract_block(raw: str) -> str:
-    """ياخد بلوك RX_BEGIN..RX_END ويرمي أي كلام حواليه (markdown أو غيره)."""
+    """يقبل عقد RX القديم أو JSON خام من المخرجات المنظمة للموديلات."""
     if not raw or not raw.strip():
         raise ContractError("empty response")
-    text = _FENCE.sub("", raw)
+    text = _FENCE.sub("", raw).strip()
     start = text.find(BEGIN)
     if start == -1:
+        if text.startswith("{") and text.endswith("}"):
+            return text
         raise ContractError("RX_BEGIN not found")
     stop = text.find(END, start)
     if stop == -1:

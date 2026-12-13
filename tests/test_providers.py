@@ -7,6 +7,7 @@ import base64
 
 from app.config import Settings
 from app.providers import build_providers, family_of
+from app.providers.gemini import GeminiProvider
 from app.providers.groq import ENDPOINT, MAX_IMAGES_PER_REQUEST, GroqProvider
 from app.providers.mock import MockProvider
 
@@ -127,3 +128,22 @@ def test_groq_without_a_key_fails_clearly_and_calls_nothing():
     assert provider.configured() is False
     result = asyncio.run(provider.read(b"img", "p", []))
     assert not result.ok and result.error_kind == "key"
+
+
+def test_gemini_uses_schema_constrained_json_output():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    captured: dict = {}
+
+    async def fake_post(url, json_body, headers):
+        captured["body"] = json_body
+        return 200, {"candidates": [{"content": {"parts": [{"text": '{"medicines":[],"unclear":[],"notes":""}'}]}}]}, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"image", "transcribe", []))
+
+    assert result.ok
+    config = captured["body"]["generationConfig"]
+    assert config["responseMimeType"] == "application/json"
+    assert config["responseSchema"]["properties"]["medicines"]["items"]["required"] == [
+        "name", "strength", "form", "dose", "frequency", "duration"
+    ]

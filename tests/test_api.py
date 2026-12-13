@@ -11,7 +11,7 @@ def test_read_returns_table_with_agreement(post_image):
     assert [row["read_name"] for row in body["medicines"]] == ["Augmentin", "Panadol", "Ventolin"]
     assert body["stats"] == {"providers_ok": 3, "providers_failed": 0}
     assert body["unclear"] == []
-    assert body["prompt_version"] == "reader_v1"
+    assert body["prompt_version"] == "reader_v2"
     augmentin = body["medicines"][0]
     assert augmentin["validation"]["status"] == "in_db"
     assert augmentin["confidence"] in {"high", "medium"}
@@ -152,6 +152,8 @@ def test_health_reports_mock_mode_and_database(client):
 
 def test_no_provider_configured_returns_clear_503(client):
     with client("agree", mock_mode="off") as api:
+        health = api.get("/api/v1/health")
+        assert health.json()["mode"] == "unconfigured"
         response = api.post(
             "/api/v1/read", files={"image": ("rx.png", make_image(), "image/png")}
         )

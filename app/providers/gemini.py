@@ -9,6 +9,30 @@ from app.providers.base import ErrorKind, Provider, ProviderResult
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+READING_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "medicines": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "name": {"type": "STRING"},
+                    "strength": {"type": "STRING"},
+                    "form": {"type": "STRING"},
+                    "dose": {"type": "STRING"},
+                    "frequency": {"type": "STRING"},
+                    "duration": {"type": "STRING"},
+                },
+                "required": ["name", "strength", "form", "dose", "frequency", "duration"],
+            },
+        },
+        "unclear": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "notes": {"type": "STRING"},
+    },
+    "required": ["medicines", "unclear", "notes"],
+}
+
 
 class GeminiProvider(Provider):
     name = "gemini"
@@ -46,7 +70,12 @@ class GeminiProvider(Provider):
         )
         body: dict[str, Any] = {
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": 1500},
+            "generationConfig": {
+                "temperature": 0,
+                "maxOutputTokens": 1500,
+                "responseMimeType": "application/json",
+                "responseSchema": READING_SCHEMA,
+            },
         }
         status, payload, error, kind = await self._post(
             ENDPOINT.format(model=self.model),

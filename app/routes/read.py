@@ -148,7 +148,11 @@ async def read_prescription(
     store = request.app.state.store
     cache: Cache = request.app.state.cache
 
-    raw = await image.read()
+    # Read at most one byte beyond the configured limit. prepare_image uses
+    # that extra byte to return the normal `too_large` response without first
+    # copying an arbitrarily large upload into application memory.
+    max_upload_bytes = max(0, settings.image_max_mb) * 1024 * 1024
+    raw = await image.read(max_upload_bytes + 1)
     try:
         prepared = prepare_image(raw, settings.image_max_side, settings.image_max_mb)
     except ImageRejected as exc:
@@ -228,7 +232,12 @@ async def read_prescription(
     from_cache = any(cached for _answer, cached in collected)
 
     try:
-        consensus = compare(answers, settings.consensus_min, settings.prompt_version)
+        consensus = compare(
+            answers,
+            settings.consensus_min,
+            settings.prompt_version,
+            allow_single_provider=settings.allow_single_provider,
+        )
     except Exception:
         raise HTTPException(
             status_code=502,

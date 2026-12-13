@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
@@ -120,9 +121,43 @@ def _lines(answers: Iterable[ProviderAnswer]) -> list[_Line]:
     return lines
 
 
+# علامات بتغيّر المنتج نفسه، مش صيغة كتابة: KETOFAN و KETOFAN PLUS منتجين.
+DISTINGUISHING_TOKENS = frozenset(
+    {"sr", "mr", "xr", "cr", "forte", "plus", "duo", "retard", "max",
+     "junior", "baby", "infant", "adult"}
+)
+
+
+_NAME_TOKEN = re.compile(r"[^0-9a-z\u0600-\u06FF]+")
+
+
+def _name_tokens(text: str) -> set[str]:
+    return {token for token in _NAME_TOKEN.split((text or "").lower()) if token}
+
+
+def _distinguishing_difference(first: str, second: str) -> bool:
+    """الاسمين الخام مختلفين في علامة أو رقم بيغيّر المنتج (مش صيغة كتابة)؟
+
+    المقارنة على الاسم الخام مش على المفتاح، لأن `name_key` بيشيل الأرقام:
+    KETOFAN 100 و KETOFAN 200 ليهم نفس المفتاح. أي توكن موجود في اسم ومش في
+    التاني وده رقم أو علامة من DISTINGUISHING_TOKENS → True.
+    """
+    first_tokens, second_tokens = _name_tokens(first), _name_tokens(second)
+    if first_tokens == second_tokens:
+        return False
+    only = (first_tokens - second_tokens) | (second_tokens - first_tokens)
+    return any(token.isdigit() or token in DISTINGUISHING_TOKENS for token in only)
+
+
 def _belongs(line: _Line, group: list[_Line]) -> bool:
-    """سطرين في نفس المجموعة لو التشابه ≥ 0.85 أو واحد بادئة للتاني."""
+    """سطرين في نفس المجموعة لو التشابه ≥ 0.85 أو واحد بادئة للتاني.
+
+    إلا لو الفرق بينهم علامة أو رقم بيغيّر المنتج: ساعتها دول منتجين مختلفين،
+    واللي معاه قراية واحدة بس بيروح unclear بدل ما يتدمج في سطر التاني.
+    """
     for member in group:
+        if _distinguishing_difference(line.medicine.name, member.medicine.name):
+            continue
         if similarity(line.key, member.key) >= NAME_SIMILARITY_MIN:
             return True
         if is_prefix_family(line.key, member.key):

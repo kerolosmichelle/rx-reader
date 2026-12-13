@@ -337,17 +337,21 @@ async def read_prescription(
             else:
                 accepted = False
         closest_note = None
+        original_status = validation["status"]
         if decision is not None and not accepted and decision.closest:
             # مفيش تأكيد، بس السطر ده اسم دوا: بيدخل بأقرب منتج حقيقي في القاعدة،
             # والاسم المقروء بيفضل ظاهر، والثقة تبقى low
-            confirmed = validate_medicine(decision.closest, row.strength, row.form, db)
             rerank_stats["rejected"] += 1
             rerank_stats["closest"] = rerank_stats.get("closest", 0) + 1
-            validation = confirmed
             closest_note = (
                 f"أقرب منتج في القاعدة: {decision.closest} — مش تأكيد، راجعه "
                 f"(المرحلة التانية: {decision.reason})"
             )
+            if original_status != "review":
+                # «قريب» مش تأكيد: عيلة اسم أو تفصيل مختلف (Ketofan مقابل
+                # KETOFAN 200 SR) ممكن يكون منتج تاني. الاسم المقروء بيفضل
+                # هو المعروض، وصف القاعدة في المرشحين وفي الملاحظة.
+                validation = validate_medicine(decision.closest, row.strength, row.form, db)
         elif decision is not None and not accepted:
             rerank_stats["rejected"] += 1
             candidates = "، ".join(decision.candidates[:5])
@@ -362,7 +366,10 @@ async def read_prescription(
                 )
             )
 
+        # الثقة: high محتاجة إن السطر نفسه يبقى in_db (اسم + تركيز + شكل + تفاصيل)
         match_kind = (validation.get("match") or {}).get("kind")
+        if validation.get("status") != "in_db":
+            match_kind = None
         # عدد اللي ردّ فعلاً، مش عدد اللي اتبعتلهم الطلب
         row.confidence = confidence_for(row, match_kind, consensus.providers_ok)
         if closest_note:
@@ -371,7 +378,7 @@ async def read_prescription(
         entry["read_name"] = row.name
         if accepted:
             shown = decision.chosen or row.name
-        elif closest_note:
+        elif closest_note and original_status != "review":
             shown = decision.closest or row.name
         else:
             shown = row.name

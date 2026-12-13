@@ -119,16 +119,28 @@ class FormCheck:
     note: str = ""
 
 
+# مكان القاعدة الحقيقية جوه الريبو (نسبة لجذر المشروع، مش لمجلد التشغيل)
+PACKAGED_DB = "app/data/medicines.db"
+
+
+def missing_database_message(path: Path) -> str:
+    """رسالة دقيقة: بتقول المسار اللي اتجرب، وفين الملف الحقيقي، وإزاي يترجع."""
+    return (
+        f"medicine database not found: {path}\n"
+        f"قاعدة الأدوية الحقيقية جوه الريبو في {PACKAGED_DB}، والمسار الافتراضي "
+        f"بيتحسب من جذر المشروع مش من المجلد اللي شغّلت منه.\n"
+        f"لو MEDS_DB_PATH متظبط في .env على مسار قديم، شيله أو صلّحه.\n"
+        f"ولو الملف نفسه اتمسح من الشغل: git checkout -- {PACKAGED_DB}"
+    )
+
+
 class MedicineDB:
     """بتقرا الملف اللي المشروع بيملكه (MEDS_DB_PATH) وبتفتحه للقراءة بس."""
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
         if not self.path.exists():
-            raise FileNotFoundError(
-                f"medicine database not found: {self.path}. "
-                "شغّل: python scripts/build_db.py"
-            )
+            raise FileNotFoundError(missing_database_message(self.path))
         self.products: list[Product] = []
         self.by_key: dict[str, list[Product]] = {}
         self._load()

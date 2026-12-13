@@ -53,7 +53,8 @@ class GroqProvider(Provider):
         # الأمثلة بتتبعت بعدد محدود: الصورة نفسها لازم تلاقي مكان في الـ ٣
         for example in example_images[: MAX_IMAGES_PER_REQUEST - 1]:
             content.append({"type": "image_url", "image_url": {"url": data_url(example)}})
-        content.append({"type": "image_url", "image_url": {"url": data_url(image_bytes)}})
+        if image_bytes:
+            content.append({"type": "image_url", "image_url": {"url": data_url(image_bytes)}})
 
         body: dict[str, Any] = {
             "model": self.model,

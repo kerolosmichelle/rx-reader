@@ -42,6 +42,11 @@ def _csv(name: str) -> list[str]:
 
 
 def _path(name: str, default: str) -> Path:
+    """مسار نسبي بيتحسب من جذر المشروع (BASE_DIR) مش من مجلد التشغيل.
+
+    عشان التطبيق يلاقي القاعدة لو اشتغل من أي مكان، زي ما بيتشغل في ويندوز
+    من مجلد تاني أو من مجلد الريبو نفسه.
+    """
     raw = _str(name) or default
     p = Path(raw)
     return p if p.is_absolute() else (BASE_DIR / p)
@@ -62,6 +67,9 @@ class Settings:
 
     # providers: قايمة فاضية = كل اللي له مفتاح
     providers: list[str] = field(default_factory=list)
+
+    # المرحلة التانية: اختيار الاسم من مرشحين القاعدة (قابل للفصل عشان يتقاس)
+    db_rerank: bool = True
 
     # behaviour
     prompt_version: str = "reader_v2"
@@ -104,6 +112,7 @@ def load_settings() -> Settings:
         groq_api_key=_str("GROQ_API_KEY"),
         groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
         providers=_csv("PROVIDERS"),
+        db_rerank=_bool("DB_RERANK", True),
         prompt_version=_str("PROMPT_VERSION", "reader_v2"),
         max_examples=_int("MAX_EXAMPLES", 3),
         consensus_min=_int("CONSENSUS_MIN", 2),

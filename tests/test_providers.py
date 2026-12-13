@@ -162,21 +162,25 @@ def test_gemini_asks_for_json_mode():
     assert provider.json_mode_rejected is False
 
 
-def test_gemini_retries_without_json_mode_when_the_api_rejects_it():
+def test_gemini_falls_back_when_the_api_rejects_the_config_fields():
     provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
     bodies: list[dict] = []
 
     async def fake_post(url, json_body, headers):
         bodies.append(_json.loads(_json.dumps(json_body)))
-        if "responseMimeType" in json_body["generationConfig"]:
+        config = json_body["generationConfig"]
+        if "responseMimeType" in config:
             return 400, None, "HTTP 400: Unknown name responseMimeType", "request"
         return 200, GEMINI_REPLY, None, None
 
     provider._post = fake_post  # type: ignore[method-assign]
     result = asyncio.run(provider.read(b"img", "prompt", []))
     assert result.ok
-    assert len(bodies) == 2
-    assert "responseMimeType" not in bodies[1]["generationConfig"]
+    # الأفضل الأول (JSON + من غير تفكير)، وبعده JSON لوحده، وبعده عادي
+    assert "responseMimeType" in bodies[0]["generationConfig"]
+    assert bodies[0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+    assert "responseMimeType" in bodies[1]["generationConfig"]
+    assert "responseMimeType" not in bodies[2]["generationConfig"]
     assert provider.json_mode_rejected is True
 
 
@@ -192,3 +196,94 @@ def test_gemini_does_not_retry_a_plain_bad_request():
     result = asyncio.run(provider.read(b"img", "prompt", []))
     assert not result.ok and result.error_kind == "request"
     assert len(calls) == 1
+
+
+# --- Gemini: أجزاء التفكير، القطع، والرد من غير JSON ---
+
+def gemini_payload(parts, finish="STOP"):
+    return {"candidates": [{"content": {"parts": parts}, "finishReason": finish}]}
+
+
+def test_gemini_ignores_thinking_parts():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    payload = gemini_payload(
+        [
+            {"text": "The user wants a prescription read. Let me look at the lines...", "thought": True},
+            {"text": '{"medicines":[],"unclear":["?"],"notes":"ok"}'},
+        ]
+    )
+
+    async def fake_post(url, json_body, headers):
+        return 200, payload, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert result.ok
+    # نص التفكير مش داخل في الرد: لو دخل كان البارس شاف كلام قبل الـ JSON
+    assert result.raw_text == '{"medicines":[],"unclear":["?"],"notes":"ok"}'
+    assert "thought" not in (result.raw_text or "")
+
+
+def test_gemini_reports_a_cut_off_reply_instead_of_a_parse_error():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    payload = gemini_payload([{"text": '{"medicines":[{"name":"Pan'}], finish="MAX_TOKENS")
+
+    async def fake_post(url, json_body, headers):
+        return 200, payload, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert not result.ok
+    assert result.error_kind == "service"
+    assert "maxOutputTokens" in (result.error or "")
+    assert "MAX_TOKENS" in (result.error or "")
+
+
+def test_gemini_asks_once_more_when_the_reply_has_no_json():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    prompts: list[str] = []
+    replies = [
+        gemini_payload([{"text": "Sure, here are the medicines you asked for."}]),
+        gemini_payload([{"text": '{"medicines":[],"unclear":[],"notes":"retry ok"}'}]),
+    ]
+
+    async def fake_post(url, json_body, headers):
+        prompts.append(json_body["contents"][0]["parts"][0]["text"])
+        return 200, replies[min(len(prompts) - 1, 1)], None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert result.ok and "retry ok" in (result.raw_text or "")
+    assert len(prompts) == 2
+    # المحاولة التانية بتطلب JSON صريح من غير علامات
+    assert "not usable JSON" in prompts[1]
+
+
+def test_gemini_gives_up_after_two_replies_with_no_json():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    calls = []
+
+    async def fake_post(url, json_body, headers):
+        calls.append(1)
+        return 200, gemini_payload([{"text": "I cannot read this image."}]), None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert not result.ok and result.error_kind == "parse"
+    assert len(calls) == 2
+
+
+def test_gemini_prompt_asks_for_bare_json_and_a_real_budget():
+    provider = GeminiProvider("key", "gemini-3.8-flash", timeout_s=5)
+    seen: list[dict] = []
+
+    async def fake_post(url, json_body, headers):
+        seen.append(json_body)
+        return 200, GEMINI_REPLY, None, None
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    asyncio.run(provider.read(b"img", "base prompt", []))
+    text = seen[0]["contents"][0]["parts"][0]["text"]
+    assert text.startswith("base prompt")
+    assert "No RX_BEGIN" in text
+    assert seen[0]["generationConfig"]["maxOutputTokens"] >= 4000

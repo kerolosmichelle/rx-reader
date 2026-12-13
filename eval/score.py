@@ -280,7 +280,21 @@ def main() -> int:
         name.startswith("mock") for name in provider_names if name
     )
 
+    meta_path = results_dir / "_meta.json"
+    meta = load_json(meta_path) if meta_path.exists() else None
+
     lines = header
+    if meta:
+        rerank = meta.get("rerank") or {}
+        lines += [
+            "## بيانات التشغيل",
+            "",
+            f"- الوضع: `{meta.get('mode')}` · providers: {', '.join(meta.get('providers') or []) or '—'}",
+            f"- المرحلة التانية (DB_RERANK): {meta.get('db_rerank')} · "
+            f"سُئل {rerank.get('asked', 0)} · اتقبل {rerank.get('accepted', 0)} · "
+            f"اترفض {rerank.get('rejected', 0)}",
+            "",
+        ]
     if mock_run:
         lines += [
             "## ⚠️ تشغيل mock — الأرقام دي مش دقة القراءة",

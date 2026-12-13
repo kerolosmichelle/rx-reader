@@ -19,6 +19,8 @@ from app.core.cache import Cache
 from app.core.consensus import ProviderAnswer, UnclearItem, compare, confidence_for
 from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_examples
 from app.core.image import ImageRejected, prepare_image, quality_report
+from app.core.rerank import build_prompt as build_rerank_prompt
+from app.core.rerank import decide as rerank_decide
 from app.core.validate import MedicineDB, display_name, validate_medicine
 
 logger = logging.getLogger("roshtaty.read")
@@ -251,20 +253,24 @@ async def read_prescription(
             },
         ) from None
 
-    medicines: list[dict] = []
-    for row in consensus.medicines:
+    validations: dict[int, dict] = {}
+    for index, row in enumerate(consensus.medicines):
         if db is not None:
             validation = validate_medicine(row.name, row.strength, row.form, db)
         else:
             validation = {
                 "status": "db_unavailable",
-                "note": "قاعدة الأدوية مش موجودة على السيرفر: شغّل scripts/build_db.py",
+                "note": (
+                    "قاعدة الأدوية مش موجودة: الاسم بيتعرض زي ما اتقرا. "
+                    "الملف المفروض في app/data/medicines.db، وشوف MEDS_DB_PATH في .env"
+                ),
                 "match": None,
                 "candidates": [],
                 "ambiguous": False,
                 "strength": {"value": None, "unit": "", "ok": True, "note": ""},
                 "form": {"written": "", "db": "", "ok": True, "note": ""},
             }
+        validations[index] = validation
 
         if validation["status"] == "reading_error":
             # التركيز مش منطقي: السطر كله بيروح unclear ومش بيتغير
@@ -275,15 +281,93 @@ async def read_prescription(
                     readings=row.field_values.get("strength", {}),
                 )
             )
+
+    # --- المرحلة التانية (اختيارية): اختيار الاسم من مرشحين القاعدة ---
+    rerank_stats = {"enabled": bool(settings.db_rerank), "asked": 0, "accepted": 0, "rejected": 0}
+    decisions: dict[int, object] = {}
+    if settings.db_rerank and db is not None:
+        providers_by_name = {provider.name: provider for provider in providers}
+        pending = []
+        for index, row in enumerate(consensus.medicines):
+            validation = validations[index]
+            if validation["status"] not in {"review", "not_in_db"}:
+                # exact مؤكد خلاص: مفيش سؤال يتسأل
+                continue
+            if not (validation.get("candidates") or []):
+                continue
+            provider_name = next(
+                (name for name in row.providers if name in providers_by_name), None
+            )
+            if provider_name is None:
+                continue
+            pending.append((index, row, validation, providers_by_name[provider_name]))
+
+        async def _ask_rerank(index, row, validation, provider):
+            prompt = build_rerank_prompt(row.name, row.strength, row.form, validation["candidates"])
+            try:
+                result = await provider.ask(prompt)
+            except Exception as exc:  # noqa: BLE001 - سؤال زيادة مايوقعش الطلب
+                logger.warning("rerank call failed for %s: %s", row.name, exc.__class__.__name__)
+                result = None
+            answer = result.raw_text if result is not None and result.ok else None
+            return index, row, validation, provider.name, answer
+
+        if pending:
+            gathered = await asyncio.gather(
+                *(_ask_rerank(*item) for item in pending), return_exceptions=True
+            )
+            for item in gathered:
+                if isinstance(item, BaseException):
+                    logger.warning("rerank task failed: %s", item.__class__.__name__)
+                    continue
+                index, row, validation, provider_name, answer = item
+                rerank_stats["asked"] += 1
+                decisions[index] = rerank_decide(
+                    row.name, row.strength, row.form, validation, answer, db, provider_name
+                )
+
+    medicines: list[dict] = []
+    for index, row in enumerate(consensus.medicines):
+        validation = validations[index]
+        if validation["status"] == "reading_error":
             continue
+
+        decision = decisions.get(index)
+        note = None
+        accepted = decision is not None and decision.accepted
+        if accepted:
+            # الاسم من القاعدة، بس مش سرًا: المقروء بيفضل في read_name والسبب في note
+            confirmed = validate_medicine(decision.chosen or row.name, row.strength, row.form, db)
+            if confirmed.get("status") == "in_db":
+                rerank_stats["accepted"] += 1
+                validation = confirmed
+                note = f"الاسم اتأكد من القاعدة: {decision.chosen} (كان مقروء: {row.name})"
+            else:
+                accepted = False
+        if decision is not None and not accepted:
+            rerank_stats["rejected"] += 1
+            candidates = "، ".join(decision.candidates[:5])
+            consensus.unclear.append(
+                UnclearItem(
+                    text=f"{row.name}: الاسم",
+                    reason=(
+                        f"مش متأكد من القاعدة ({decision.reason}) — "
+                        f"المرشحين: {candidates or 'مفيش'}"
+                    ),
+                    readings=row.field_values.get("name", {}),
+                )
+            )
 
         match_kind = (validation.get("match") or {}).get("kind")
         # عدد اللي ردّ فعلاً، مش عدد اللي اتبعتلهم الطلب
         row.confidence = confidence_for(row, match_kind, consensus.providers_ok)
         entry = row.as_dict()
         entry["read_name"] = row.name
-        entry["name"] = display_name(row.name, validation)
+        shown = (decision.chosen or row.name) if accepted else row.name
+        entry["name"] = display_name(shown, validation)
         entry["validation"] = validation
+        if note:
+            entry["note"] = note
         medicines.append(entry)
 
     image_id = uuid.uuid4().hex
@@ -353,6 +437,7 @@ async def read_prescription(
         "stats": {
             "providers_ok": consensus.providers_ok,
             "providers_failed": consensus.providers_failed,
+            "rerank": rerank_stats,
         },
         "quality": quality.as_dict(),
         "image": prepared.as_dict(),

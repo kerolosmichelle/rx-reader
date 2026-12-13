@@ -156,6 +156,13 @@ class Provider(abc.ABC):
         prompt: str,
         example_images: list[bytes] | None = None,
     ) -> ProviderResult:
+        return await self._run(lambda: self._call(image_bytes, prompt, example_images or []))
+
+    async def ask(self, prompt: str) -> ProviderResult:
+        """سؤال نصي قصير من غير صورة (المرحلة التانية: اختيار من المرشحين)."""
+        return await self._run(lambda: self._call(b"", prompt, []))
+
+    async def _run(self, call) -> ProviderResult:
         if not self.configured():
             return ProviderResult(
                 provider=self.name,
@@ -175,7 +182,7 @@ class Provider(abc.ABC):
         attempt = 0
         last: ProviderResult | None = None
         while attempt <= MAX_RETRIES:
-            result = await self._call(image_bytes, prompt, example_images or [])
+            result = await call()
             result.latency_ms = int((time.monotonic() - started) * 1000)
             if result.ok:
                 self.circuit.record_success()

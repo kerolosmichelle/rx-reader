@@ -30,6 +30,8 @@ sys.path.insert(0, str(BASE_DIR))
 
 
 def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
+    settings = getattr(client.app.state, "settings", None)
+    rerank_totals = {"asked": 0, "accepted": 0, "rejected": 0}
     done = 0
     failed = 0
     rejected = 0
@@ -59,6 +61,9 @@ def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
             done += 1
             if not (body.get("quality") or {}).get("passed", True):
                 quality_failed += 1
+            counters = ((body.get("stats") or {}).get("rerank") or {})
+            for key in rerank_totals:
+                rerank_totals[key] += int(counters.get(key) or 0)
 
         (out_dir / f"{path.stem}.json").write_text(
             json.dumps(
@@ -82,6 +87,22 @@ def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
     )
     if done:
         print(f"عدّت المسار وفيها تحذير وضوء: {quality_failed} من {done}")
+    # بيانات التشغيل: عشان التقرير يقول الأرقام دي طلعت من إيه
+    meta = {
+        "mode": os.environ.get("MOCK_MODE"),
+        "mock_variant": os.environ.get("MOCK_VARIANT"),
+        "db_rerank": getattr(settings, "db_rerank", None),
+        "providers": [provider.name for provider in getattr(client.app.state, "providers", [])],
+        "images": len(images),
+        "http_200": done,
+        "rejected_422": rejected,
+        "errors": failed,
+        "mean_ms": mean_ms,
+        "rerank": rerank_totals,
+    }
+    (out_dir / "_meta.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     print(f"النتايج في {out_dir}")
     return 0
 

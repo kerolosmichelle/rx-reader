@@ -16,7 +16,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from app.config import read_prompt
 from app.contract import ContractError, parse_reading
 from app.core.cache import Cache
-from app.core.consensus import ProviderAnswer, UnclearItem, compare, confidence_for
+from app.core.consensus import NoReadings, ProviderAnswer, UnclearItem, compare, confidence_for
 from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_examples
 from app.core.image import ImageRejected, prepare_image, quality_gate, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
@@ -178,15 +178,22 @@ async def read_prescription(
         )
 
     if not providers:
+        from app.providers import local_ocr_requested  # noqa: PLC0415 - قراءة متأخرة
+
+        message = (
+            "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
+            "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
+        )
+        if local_ocr_requested():
+            # المستخدم طلب قراءة محلية صريح: بنقول السبب الحقيقي بدل ما ندوّر
+            # على مفتاح، وبنرفض نرجّع قراءة وهمية في صمت.
+            message = (
+                "OCR_LOCAL=on بس tesseract مش متثبت على الجهاز. "
+                "ثبّت tesseract أو شيل OCR_LOCAL من .env."
+            )
         raise HTTPException(
             status_code=503,
-            detail={
-                "code": "no_providers",
-                "message": (
-                    "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
-                    "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
-                ),
-            },
+            detail={"code": "no_providers", "message": message},
         )
 
     base_prompt = read_prompt(settings.prompt_version)
@@ -236,7 +243,9 @@ async def read_prescription(
 
     try:
         consensus = compare(answers, settings.consensus_min, settings.prompt_version)
-    except Exception:
+    except NoReadings:
+        # الحالة الوحيدة اللي معناها «كل المزودين وقعوا». أي استثناء تاني
+        # من compare هو عيب في الكود، ولازم يبان 500 مش 502 مزوّدين.
         raise HTTPException(
             status_code=502,
             detail={

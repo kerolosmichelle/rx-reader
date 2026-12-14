@@ -18,6 +18,7 @@ from app.providers.cloudflare import CloudflareProvider
 from app.providers.gemini import GeminiProvider
 from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider, mock_providers
+from app.providers.ocr import TesseractProvider
 from app.providers.openrouter import OpenRouterProvider
 
 logger = logging.getLogger("roshtaty.providers")
@@ -33,11 +34,12 @@ __all__ = [
     "MockProvider",
     "mock_providers",
     "build_providers",
+    "local_ocr_requested",
     "provider_status",
     "PROVIDER_FAMILIES",
 ]
 
-PROVIDER_FAMILIES = ("gemini", "groq", "cloudflare", "openrouter")
+PROVIDER_FAMILIES = ("gemini", "groq", "cloudflare", "openrouter", "tesseract")
 
 
 def family_of(name: str) -> str:
@@ -78,9 +80,31 @@ def _configured_providers(settings: Settings) -> list[Provider]:
     return providers
 
 
+def local_ocr_requested() -> bool:
+    """هل المستخدم طلب قراءة محلية؟ (OCR_LOCAL=on)"""
+    import os  # noqa: PLC0415 - محلي وخفيف
+
+    return (os.environ.get("OCR_LOCAL") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _local_ocr(settings: Settings) -> list[Provider]:
+    """مزوّد OCR محلي (tesseract) لو OCR_LOCAL=on.
+
+    بيتقري من البيئة مباشرة عشان ما نلمسش app/config.py من غير داعي؛ أول ما
+    الإعداد ده يستقر مكانه الطبيعي في Settings.
+    """
+    if not local_ocr_requested():
+        return []
+    provider = TesseractProvider(db_path=settings.meds_db_path)
+    if not provider.configured():
+        logger.warning("OCR_LOCAL=on بس tesseract مش متثبت — المزوّد مش هيشارك")
+        return []
+    return [provider]
+
+
 def build_providers(settings: Settings) -> list[Provider]:
     """الـ providers الجاهزة. الترتيب ثابت عشان اللوج والتقييم يبقوا مقروئين."""
-    providers = _configured_providers(settings)
+    providers = _configured_providers(settings) + _local_ocr(settings)
 
     wanted = [family_of(name) for name in settings.providers]
     unknown = [name for name in wanted if name not in PROVIDER_FAMILIES]
@@ -100,7 +124,11 @@ def build_providers(settings: Settings) -> list[Provider]:
                 ", ".join(missing),
             )
 
-    use_mock = settings.mock_mode == "on" or (settings.mock_mode == "auto" and not providers)
+    # طلب قراءة محلية صريح ما ينفعش ينتهي بقراءة وهمية: لو tesseract مش متثبت
+    # بنرجّع قايمة فاضية، والمسار بيرد 503 برسالة تقول ثبّته أو شيل OCR_LOCAL.
+    use_mock = settings.mock_mode == "on" or (
+        settings.mock_mode == "auto" and not providers and not local_ocr_requested()
+    )
     if use_mock:
         return mock_providers(settings.mock_variant)
     return providers

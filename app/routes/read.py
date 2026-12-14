@@ -458,6 +458,20 @@ async def read_prescription(
         if answer.error_kind == "parse" and answer.raw
     }
 
+    # حالة التشغيل الناقص: محرك وقع أو ما ردّش. البند ده للمستهلك (الواجهة)
+    # عشان يقول للمستخدم إن القراءة دي بمحرك أقل، من غير ما نلمس الثقة نفسها
+    # (الثقة بتتحسب من عدد اللي ردّ فعلًا في confidence_for).
+    failed = [answer.provider for answer in answers if not answer.ok]
+    total_engines = len(answers)
+    degraded = bool(failed)
+    degraded_reason = None
+    if degraded:
+        engines = "، ".join(failed)
+        degraded_reason = (
+            f"شغال {consensus.providers_ok} من {total_engines} محرك: "
+            f"{engines} مش شغال في القراءة دي"
+        )
+
     return {
         "image_id": image_id,
         "prompt_version": settings.prompt_version,
@@ -467,9 +481,13 @@ async def read_prescription(
         "notes": consensus.notes,
         "feedback": feedback,
         "providers": [answer_dict(answer) for answer in answers],
+        "degraded": degraded,
+        "degraded_reason": degraded_reason,
         "stats": {
             "providers_ok": consensus.providers_ok,
             "providers_failed": consensus.providers_failed,
+            "engines_total": total_engines,
+            "engines_failed": failed,
             "rerank": rerank_stats,
         },
         "quality": quality.as_dict(),

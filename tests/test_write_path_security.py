@@ -347,3 +347,49 @@ def test_a_real_reading_session_is_still_accepted(client):
         assert read.status_code == 200
         response = api.post("/api/v1/corrections", json=_correction(read.json()["image_id"]))
     assert response.status_code == 201
+
+
+# --- تحذير مسار الكتابة المكشوف ---
+
+
+def _messages(caplog):
+    return [record.getMessage() for record in caplog.records]
+
+
+def test_the_write_path_is_flagged_exposed_when_open_and_not_localhost(client):
+    with client("agree", API_KEYS="", HOST="0.0.0.0") as api:
+        body = api.get("/api/v1/health").json()
+    assert body["write_path"]["exposed"] is True
+    assert body["write_path"]["bind_host"] == "0.0.0.0"
+    assert body["write_path"]["api_keys_configured"] is False
+
+
+def test_the_write_path_is_not_flagged_when_localhost_only(client):
+    with client("agree", API_KEYS="", HOST="127.0.0.1") as api:
+        body = api.get("/api/v1/health").json()
+    assert body["write_path"]["exposed"] is False
+
+
+def test_the_write_path_is_not_flagged_when_a_key_is_configured(client):
+    with client("agree", API_KEYS="s3cret", HOST="0.0.0.0") as api:
+        body = api.get("/api/v1/health").json()
+    assert body["write_path"]["exposed"] is False
+    assert body["write_path"]["api_keys_configured"] is True
+
+
+def test_startup_warns_when_the_write_path_is_exposed(client, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="roshtaty"):
+        with client("agree", API_KEYS="", HOST="0.0.0.0"):
+            pass
+    assert any("مسار الكتابة مكشوف" in message for message in _messages(caplog))
+
+
+def test_startup_does_not_warn_when_localhost_only(client, caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="roshtaty"):
+        with client("agree", API_KEYS="", HOST="127.0.0.1"):
+            pass
+    assert not any("مسار الكتابة مكشوف" in message for message in _messages(caplog))

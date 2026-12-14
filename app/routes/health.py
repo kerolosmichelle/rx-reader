@@ -48,6 +48,11 @@ async def health(request: Request):
             "read_requires_key": settings.require_api_key_for_read,
             "corrections_require_key": state.api_keys.required,
         },
+        "write_path": {
+            "exposed": settings.write_path_exposed,
+            "bind_host": settings.bind_host,
+            "api_keys_configured": state.api_keys.required,
+        },
         "rate_limit": state.rate_limiter.status(),
         "corrections": {
             "in_prompt": settings.corrections_in_prompt,

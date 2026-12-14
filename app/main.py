@@ -71,11 +71,18 @@ async def lifespan(app: FastAPI):
         settings.rate_limit_burst,
         settings.rate_limit_enabled,
     )
-    if not app.state.api_keys.required:
+    if settings.write_path_exposed:
         logger.warning(
-            "API_KEYS مش متظبط: /api/v1/corrections مفتوح لأي حد يقدر يكتب تصحيح، "
+            "مسار الكتابة مكشوف: API_KEYS فاضي والسيرفر على %s مش localhost. "
+            "/api/v1/corrections مفتوح لأي حد على الشبكة يقدر يكتب تصحيح، "
             "والتصحيح بيتحط في الأمثلة اللي بتوجّه القراءة اللي بعده. "
-            "حط مفتاح في .env قبل أي نشر عام."
+            "حط مفتاح في .env أو خلّي HOST=127.0.0.1.",
+            settings.bind_host,
+        )
+    elif not app.state.api_keys.required:
+        logger.info(
+            "API_KEYS فاضي بس السيرفر على %s: مسار الكتابة محلي بس (وضع تطوير).",
+            settings.bind_host,
         )
     settings.sessions_dir.mkdir(parents=True, exist_ok=True)
 

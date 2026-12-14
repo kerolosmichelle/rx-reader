@@ -70,6 +70,8 @@ class Settings:
 
     # حماية الـ API: مفاتيح مقبولة (فاضية = مفيش تحقق، وضع تطوير محلي)
     api_keys: list[str] = field(default_factory=list)
+    # العنوان اللي السيرفر بيسمع عليه: 127.0.0.1 معناه محلي بس
+    bind_host: str = "0.0.0.0"
     require_api_key_for_read: bool = False
 
     # حد المعدل: بيرد 429 بدل ما يستهلك حصة الـ providers
@@ -107,6 +109,16 @@ class Settings:
     mock_variant: str = "split"  # agree | split | unreadable
 
     @property
+    def local_only(self) -> bool:
+        """السيرفر على loopback بس؟ (HOST مش بيتقري من uvicorn، فبيتظبط بالـ env)"""
+        return self.bind_host.strip().lower() in {"127.0.0.1", "localhost", "::1", "0:0:0:0:0:0:0:1"}
+
+    @property
+    def write_path_exposed(self) -> bool:
+        """مسار الكتابة مكشوف: مفيش مفتاح، والسيرفر مش محلي."""
+        return not self.api_keys and not self.local_only
+
+    @property
     def prompt_path(self) -> Path:
         return BASE_DIR / "app" / "prompts" / f"{self.prompt_version}.txt"
 
@@ -125,6 +137,7 @@ def load_settings() -> Settings:
         groq_model=_str("GROQ_MODEL", "qwen/qwen3.8-27b"),
         providers=_csv("PROVIDERS"),
         api_keys=[key.strip() for key in _str("API_KEYS").split(",") if key.strip()],
+        bind_host=_str("HOST", "0.0.0.0"),
         require_api_key_for_read=_bool("REQUIRE_API_KEY_FOR_READ", False),
         rate_limit_enabled=_bool("RATE_LIMIT_ENABLED", True),
         rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", 30),

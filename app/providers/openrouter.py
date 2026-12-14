@@ -60,7 +60,9 @@ class OpenRouterProvider(Provider):
             return ProviderResult(self.name, self.model, error=error, error_kind=kind, http_status=status)
 
         try:
-            text = payload["choices"][0]["message"]["content"]
+            choice = payload["choices"][0]
+            text = choice["message"]["content"]
+            finish = choice.get("finish_reason")
         except (KeyError, IndexError, TypeError):
             return ProviderResult(
                 self.name, self.model, error="unexpected OpenRouter response shape",
@@ -68,6 +70,18 @@ class OpenRouterProvider(Provider):
             )
         if isinstance(text, list):
             text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        if finish == "length":
+            # نفس علة Gemini: السقف قطع الرد، والسبب معروف فبيتقال صريح
+            return ProviderResult(
+                self.name,
+                self.model,
+                error=(
+                    "OpenRouter reply was cut off at max_tokens "
+                    f"({MAX_OUTPUT_TOKENS} tokens, finish_reason=length)"
+                ),
+                error_kind=ErrorKind.SERVICE,
+                http_status=status,
+            )
         if not text or not str(text).strip():
             return ProviderResult(
                 self.name, self.model, error="empty text from OpenRouter",

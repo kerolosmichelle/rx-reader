@@ -81,7 +81,9 @@ class GroqProvider(Provider):
             )
 
         try:
-            text = payload["choices"][0]["message"]["content"]
+            choice = payload["choices"][0]
+            text = choice["message"]["content"]
+            finish = choice.get("finish_reason")
         except (KeyError, IndexError, TypeError):
             return ProviderResult(
                 self.name,
@@ -92,6 +94,18 @@ class GroqProvider(Provider):
             )
         if isinstance(text, list):
             text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        if finish == "length":
+            # الرد اتقطع عند السقف: السبب معروف، فبنقوله بدل «JSON مش مفهوم»
+            return ProviderResult(
+                self.name,
+                self.model,
+                error=(
+                    "Groq reply was cut off at max_completion_tokens "
+                    f"({MAX_OUTPUT_TOKENS} tokens, finish_reason=length)"
+                ),
+                error_kind=ErrorKind.SERVICE,
+                http_status=status,
+            )
         if not text or not str(text).strip():
             return ProviderResult(
                 self.name,

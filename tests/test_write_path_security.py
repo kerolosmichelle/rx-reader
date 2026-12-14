@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app.core.ratelimit import RateLimiter
@@ -204,3 +206,144 @@ def test_health_reports_auth_and_rate_limit(client):
         assert body["auth"]["read_requires_key"] is False
         assert body["rate_limit"]["enabled"] is False
         assert body["corrections"]["in_prompt"] is True
+
+
+# --- مسار الجلسة: المعرّف مش مسار ---
+
+
+def test_an_image_id_that_is_a_path_is_rejected(client, tmp_path):
+    """كانت "../../../../outside-session" بتقرا أي JSON على الديسك وتخزنه كمثال."""
+    outside = tmp_path / "outside-session.json"
+    outside.write_text(
+        '{"image": {"sha256": "x"}, "model_result": {"note": "TOP-SECRET"}, "providers": []}',
+        encoding="utf-8",
+    )
+    relative = "/".join([".."] * (len(tmp_path.parts) - 1)) + "/outside-session"
+    with client("agree") as api:
+        response = api.post("/api/v1/corrections", json=_correction(relative))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_image_id"
+        assert "TOP-SECRET" not in response.text, "محتوى الملف ظهر في الرد"
+        assert not list((tmp_path / "examples").glob("ex-*.json"))
+
+
+def test_an_absolute_path_as_image_id_is_rejected(client, tmp_path):
+    target = tmp_path / "absolute-session.json"
+    target.write_text('{"image": {}, "model_result": {}}', encoding="utf-8")
+    with client("agree") as api:
+        response = api.post("/api/v1/corrections", json=_correction(str(target)[:-5]))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_image_id"
+
+
+def test_a_very_long_image_id_is_rejected_before_touching_the_disk(client):
+    """5000 حرف كانت بتوصل لـOSError: File name too long وترجع 500."""
+    with client("agree") as api:
+        response = api.post("/api/v1/corrections", json=_correction("a" * 5000))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_image_id"
+
+
+# --- ملف الجلسة: تالف أو بالشكل الغلط = 422 مش 500 ---
+
+
+def _write_session(api, name: str, content):
+    path = api.app.state.settings.sessions_dir / f"{name}.json"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
+    return name
+
+
+def test_a_corrupt_session_is_422_not_500(client):
+    with client("agree") as api:
+        image_id = _write_session(api, "f" * 32, "{not json")
+        response = api.post("/api/v1/corrections", json=_correction(image_id))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unreadable_session"
+
+
+def test_a_session_that_is_not_utf8_is_422_not_500(client):
+    with client("agree") as api:
+        image_id = _write_session(api, "e" * 32, b"\xff\xfe\x00\x00 not utf8")
+        response = api.post("/api/v1/corrections", json=_correction(image_id))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unreadable_session"
+
+
+def test_a_session_path_that_is_a_directory_is_422_not_500(client):
+    with client("agree") as api:
+        (api.app.state.settings.sessions_dir / ("d" * 32 + ".json")).mkdir()
+        response = api.post("/api/v1/corrections", json=_correction("d" * 32))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unreadable_session"
+
+
+def test_a_session_with_the_wrong_field_types_is_422_not_500(client):
+    with client("agree") as api:
+        image_id = _write_session(api, "c" * 32, '{"image": {}, "model_result": "not-a-dict"}')
+        response = api.post("/api/v1/corrections", json=_correction(image_id))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "unreadable_session"
+
+        image_id = _write_session(api, "b" * 32, '{"image": {}, "model_result": {}, "providers": "nope"}')
+        response = api.post("/api/v1/corrections", json=_correction(image_id))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "unreadable_session"
+
+
+# --- نقل الصورة: مصدر جوه المشروع بس ---
+
+
+def test_an_image_path_outside_the_project_is_rejected_and_not_moved(client, tmp_path):
+    """جلسة مصنوعة بـimage_path لأي ملف كانت بتنقل الملف لمكتبة الأمثلة."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("بيانات مهمة", encoding="utf-8")
+    with client("agree") as api:
+        image_id = _write_session(
+            api,
+            "a" * 32,
+            json.dumps({"image": {"sha256": "x"}, "image_path": str(victim), "model_result": {}, "providers": []}),
+        )
+        response = api.post("/api/v1/corrections", json=_correction(image_id, consent="synthetic"))
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_image_path"
+        assert victim.exists(), "الملف الضحية اتحرك"
+        assert not list((tmp_path / "examples").glob("ex-*.json"))
+
+
+def test_a_pending_image_inside_the_project_is_still_moved(client):
+    with client("agree") as api:
+        store = api.app.state.store
+        pending = store.directory / "pending"
+        pending.mkdir(parents=True, exist_ok=True)
+        source = pending / ("a" * 32 + ".jpg")
+        source.write_bytes(make_image())
+        image_id = _write_session(
+            api,
+            "a" * 32,
+            json.dumps({"image": {"sha256": "x"}, "image_path": str(source), "model_result": {}, "providers": []}),
+        )
+        response = api.post("/api/v1/corrections", json=_correction(image_id, consent="synthetic"))
+        assert response.status_code == 201
+        assert response.json()["image_path"] is not None
+        assert not source.exists()
+        assert (store.directory / (response.json()["id"] + ".jpg")).exists()
+
+
+def test_a_json_file_that_is_not_a_reading_session_is_rejected(client):
+    """ملف JSON صالح بس مش جلسة قراءة: ممنوع يتحول لمثال في الـprompt."""
+    with client("agree") as api:
+        image_id = _write_session(api, "9" * 32, '{"hello": "world"}')
+        response = api.post("/api/v1/corrections", json=_correction(image_id))
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unreadable_session"
+
+
+def test_a_real_reading_session_is_still_accepted(client):
+    with client("agree") as api:
+        read = _read(api)
+        assert read.status_code == 200
+        response = api.post("/api/v1/corrections", json=_correction(read.json()["image_id"]))
+    assert response.status_code == 201

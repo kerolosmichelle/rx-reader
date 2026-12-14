@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import BASE_DIR, load_settings
+from app.config import BASE_DIR, load_settings, read_prompt
 from app.core.cache import Cache
 from app.core.examples import ExampleStore
 from app.core.validate import MedicineDB
@@ -32,6 +32,16 @@ WEB_DIR = BASE_DIR / "web"
 async def lifespan(app: FastAPI):
     settings = load_settings()
     app.state.settings = settings
+
+    # ملف الـprompt بيتأكد عند الإقلاع: نسخة غلط من PROMPT_VERSION كانت بتخلي
+    # كل /read يرجّع 500 من أول روشتة. الإقلاع بيفشل أحسن.
+    try:
+        read_prompt(settings.prompt_version)
+    except FileNotFoundError as exc:
+        logger.critical("%s", exc)
+        raise RuntimeError(
+            f"prompt file missing for PROMPT_VERSION={settings.prompt_version}: {exc}"
+        ) from exc
 
     providers = build_providers(settings)
     app.state.providers = providers

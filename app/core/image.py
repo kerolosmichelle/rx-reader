@@ -18,6 +18,11 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
 
+# سقف البكسلات قبل فك الصورة: الصورة بتتفك كاملة في الذاكرة قبل أي تصغير،
+# فـ9000×9000 (252 كيلو على الديسك) بتوصل RSS لـ948 ميجا. 40 مليون بكسل
+# (حوالي 6300×6300) أكبر من أي روشتة موبايل، وأصغر بكتير من اللي بيوقع السيرفر.
+MAX_PIXELS = 40_000_000
+
 GATE_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "quality_gate.json"
 
 _QUALITY_SIDE = 800
@@ -96,6 +101,15 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
     try:
         with Image.open(io.BytesIO(raw)) as probe:
             original_format = (probe.format or "").upper()
+            # الأبعاد من الهيدر بس: open مابيفكّش البكسلات، فالسقف بيتحسب
+            # قبل أي تفكيك أو تصغير.
+            width, height = probe.size
+            if width * height > MAX_PIXELS:
+                raise ImageRejected(
+                    "too_many_pixels",
+                    f"أبعاد الصورة كبيرة أوي ({width}×{height}). صوّرها بدقة أقل.",
+                    {"width": width, "height": height, "pixels": width * height, "max_pixels": MAX_PIXELS},
+                )
             if original_format not in ALLOWED_FORMATS:
                 raise ImageRejected(
                     "unsupported_format",
@@ -104,6 +118,13 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
                 )
             image = ImageOps.exif_transpose(probe)
             image = image.convert("RGB")
+    except Image.DecompressionBombError as exc:
+        # PIL بيرفض أكتر من 178 مليون بكسل بنفسه قبل ما نوصله
+        raise ImageRejected(
+            "too_many_pixels",
+            "أبعاد الصورة كبيرة أوي. صوّرها بدقة أقل.",
+            {"max_pixels": MAX_PIXELS},
+        ) from exc
     except UnidentifiedImageError as exc:
         raise ImageRejected("not_an_image", "الملف مش صورة") from exc
     except ImageRejected:

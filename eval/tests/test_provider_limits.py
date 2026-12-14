@@ -79,3 +79,46 @@ def test_the_token_ceiling_is_the_same_as_gemini():
     """السقف المنخفض (١٥٠٠) هو اللي كان بيقطع الرد. لازم يبقى ٤٠٩٦."""
     assert GROQ_MAX == 4096
     assert OPENROUTER_MAX == 4096
+
+
+# --- 429 والحد اليومي خلص: ما يستاهلش إعادتين ---
+
+from app.providers.groq import GroqProvider as _Groq  # noqa: E402
+
+
+async def _instant(_seconds):
+    return None
+
+
+def test_quota_with_zero_remaining_is_not_retried(monkeypatch):
+    """x-ratelimit-remaining=0 معناها الحد خلص: إعادة المحاولة مكسبها صفر."""
+    provider = _Groq("key", "qwen/qwen3.8-27b", timeout_s=5)
+    calls = {"n": 0}
+
+    async def fake_post(url, json_body, headers):
+        calls["n"] += 1
+        provider.last_headers = {"x-ratelimit-remaining-requests": "0"}
+        return 429, None, "HTTP 429: rate limit", "quota"
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    monkeypatch.setattr("asyncio.sleep", _instant)
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert not result.ok
+    assert calls["n"] == 1, f"اتعملت {calls['n']} محاولات والحد خلص"
+
+
+def test_quota_with_remaining_still_retries(monkeypatch):
+    """429 معناها مؤقت لما يبقى فيه رصيد: الإعادة منطقية."""
+    provider = _Groq("key", "qwen/qwen3.8-27b", timeout_s=5)
+    calls = {"n": 0}
+
+    async def fake_post(url, json_body, headers):
+        calls["n"] += 1
+        provider.last_headers = {"x-ratelimit-remaining-requests": "5"}
+        return 429, None, "HTTP 429: rate limit", "quota"
+
+    provider._post = fake_post  # type: ignore[method-assign]
+    monkeypatch.setattr("asyncio.sleep", _instant)
+    result = asyncio.run(provider.read(b"img", "prompt", []))
+    assert not result.ok
+    assert calls["n"] > 1

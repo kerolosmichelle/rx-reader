@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import abc
 import asyncio
+import logging
 import random
 import time
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ MAX_RETRIES = 2
 BACKOFF_SECONDS = (2.0, 8.0)
 CIRCUIT_FAILURES = 3
 CIRCUIT_COOLDOWN_S = 15 * 60
+
+logger = logging.getLogger("roshtaty.providers")
 
 
 class ErrorKind:
@@ -182,7 +185,16 @@ class Provider(abc.ABC):
         attempt = 0
         last: ProviderResult | None = None
         while attempt <= MAX_RETRIES:
-            result = await call()
+            try:
+                result = await call()
+            except Exception as exc:  # noqa: BLE001 - adapter bug = قراءة فاشلة مش 500
+                logger.warning("%s adapter raised %s: %s", self.name, type(exc).__name__, exc)
+                result = ProviderResult(
+                    provider=self.name,
+                    model=self.model,
+                    error=f"adapter error: {type(exc).__name__}",
+                    error_kind=ErrorKind.UNKNOWN,
+                )
             result.latency_ms = int((time.monotonic() - started) * 1000)
             if result.ok:
                 self.circuit.record_success()

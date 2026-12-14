@@ -29,6 +29,41 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 
+def _provider_readings(image_id: str) -> dict:
+    """قراءة كل مزود لوحدها من ملف الجلسة اللي التطبيق كتبه.
+
+    لازم STORE_RAW=on عشان الرد الخام يتحفظ. القياس على صور المجموعة بس
+    (اصطناعية أو مرخّصة)، والنتايج نفسها مش بتروح الريبو.
+    """
+    if not image_id:
+        return {}
+    session_path = Path(os.environ.get("SESSIONS_DIR", "")) / f"{image_id}.json"
+    if not session_path.exists():
+        return {}
+    try:
+        session = json.loads(session_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    from app.contract import ContractError, parse_reading
+
+    readings: dict[str, dict] = {}
+    for entry in session.get("providers") or []:
+        name = str(entry.get("name") or "")
+        if not name:
+            continue
+        raw = entry.get("raw")
+        if not raw:
+            readings[name] = {"ok": False, "error": entry.get("error")}
+            continue
+        try:
+            reading = parse_reading(raw)
+        except ContractError as exc:
+            readings[name] = {"ok": False, "error": f"invalid contract: {exc}"}
+            continue
+        readings[name] = {"ok": True, "reading": reading.as_dict()}
+    return readings
+
+
 def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
     settings = getattr(client.app.state, "settings", None)
     rerank_totals = {"asked": 0, "accepted": 0, "rejected": 0}
@@ -65,6 +100,7 @@ def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
             for key in rerank_totals:
                 rerank_totals[key] += int(counters.get(key) or 0)
 
+        provider_readings = _provider_readings(str(body.get("image_id") or ""))
         (out_dir / f"{path.stem}.json").write_text(
             json.dumps(
                 {
@@ -72,6 +108,7 @@ def run(client, images: list[Path], out_dir: Path, strict_quality: bool) -> int:
                     "http_status": response.status_code,
                     "elapsed_ms": elapsed_ms,
                     "result": body,
+                    "provider_readings": provider_readings,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -113,9 +150,12 @@ def main() -> int:
     parser.add_argument("--out", default=str(BASE_DIR / "eval" / "results"))
     parser.add_argument("--mode", choices=("mock", "live"), default="mock")
     parser.add_argument(
-        "--strict-quality",
+        "--allow-low-quality",
         action="store_true",
-        help="اقفل بوابة الوضوء: الصور اللي مش بتعدي الفحص تترفض بـ 422 زي التطبيق",
+        help=(
+            "اسمح بالصور اللي فشلت فحص الوضوء (زي ما التطبيق بيعمل لما المستخدم "
+            "يختار يكمل). الافتراضي صارم: الصورة اللي مش بتعدي الفحص تترفض 422."
+        ),
     )
     args = parser.parse_args()
 
@@ -133,6 +173,9 @@ def main() -> int:
     os.environ["CACHE_DIR"] = str(workdir / "cache")
     os.environ["SESSIONS_DIR"] = str(workdir / "sessions")
     os.environ["EXAMPLES_DIR"] = str(workdir / "examples")
+    # الرد الخام لكل مزود لازم يتسجل عشان التقييم يقيس كل مزود لوحده،
+    # مش الاتفاق بس. القياس على مجموعة التقييم بس، والنتايج مش في الريبو.
+    os.environ["STORE_RAW"] = "on"
 
     from fastapi.testclient import TestClient  # noqa: PLC0415
 
@@ -140,7 +183,7 @@ def main() -> int:
 
     # TestClient كـ context manager: بيشغّل lifespan اللي بيبني الإعدادات والـ providers والقاعدة
     with TestClient(app) as client:
-        return run(client, images, out_dir, args.strict_quality)
+        return run(client, images, out_dir, strict_quality=not args.allow_low_quality)
 
 
 if __name__ == "__main__":

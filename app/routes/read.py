@@ -178,15 +178,22 @@ async def read_prescription(
         )
 
     if not providers:
+        from app.providers import local_ocr_requested  # noqa: PLC0415 - قراءة متأخرة
+
+        message = (
+            "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
+            "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
+        )
+        if local_ocr_requested():
+            # المستخدم طلب قراءة محلية صريح: بنقول السبب الحقيقي بدل ما ندوّر
+            # على مفتاح، وبنرفض نرجّع قراءة وهمية في صمت.
+            message = (
+                "OCR_LOCAL=on بس tesseract مش متثبت على الجهاز. "
+                "ثبّت tesseract أو شيل OCR_LOCAL من .env."
+            )
         raise HTTPException(
             status_code=503,
-            detail={
-                "code": "no_providers",
-                "message": (
-                    "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
-                    "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
-                ),
-            },
+            detail={"code": "no_providers", "message": message},
         )
 
     base_prompt = read_prompt(settings.prompt_version)

@@ -10,6 +10,8 @@ app/data/examples/pending/
 app/data/examples/*.jpg
 app/data/examples/*.jpeg
 app/data/examples/*.png
+# سجلات الأمثلة بيانات تشغيل، مش كود: أي تشغيل أو تصحيح بيكتبها
+app/data/examples/*.json
 !app/data/examples/.gitkeep
 
 # real prescriptions never enter the repo

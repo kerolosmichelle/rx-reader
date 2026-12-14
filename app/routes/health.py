@@ -43,6 +43,21 @@ async def health(request: Request):
             "blocking": quality_gate()["blocking"],
             "advisory": quality_gate()["advisory"],
         },
+        "auth": {
+            "api_keys_configured": state.api_keys.required,
+            "read_requires_key": settings.require_api_key_for_read,
+            "corrections_require_key": state.api_keys.required,
+        },
+        "write_path": {
+            "exposed": settings.write_path_exposed,
+            "bind_host": settings.bind_host,
+            "api_keys_configured": state.api_keys.required,
+        },
+        "rate_limit": state.rate_limiter.status(),
+        "corrections": {
+            "in_prompt": settings.corrections_in_prompt,
+            "max_medicines": settings.corrections_max_medicines,
+        },
         "privacy": {
             "store_raw": settings.store_raw,
             "delete_image_after": settings.delete_image_after,

@@ -58,15 +58,28 @@ def make_blank_image() -> bytes:
 def client(tmp_path, monkeypatch):
     """عميل ببيئة معزولة: كاش ومكتبة أمثلة وجلسات في مجلد مؤقت."""
 
-    def build(variant: str = "split", mock_mode: str = "on") -> TestClient:
-        monkeypatch.setenv("MOCK_MODE", mock_mode)
-        monkeypatch.setenv("MOCK_VARIANT", variant)
-        monkeypatch.setenv("CACHE_DIR", str(tmp_path / "cache"))
-        monkeypatch.setenv("EXAMPLES_DIR", str(tmp_path / "examples"))
-        monkeypatch.setenv("SESSIONS_DIR", str(tmp_path / "sessions"))
-        monkeypatch.setenv("MEDS_DB_PATH", str(MEDS_DB))
-        monkeypatch.setenv("CONSENSUS_MIN", "2")
-        monkeypatch.setenv("MAX_EXAMPLES", "3")
+    def build(
+        variant: str = "split", mock_mode: str = "on", **overrides
+    ) -> TestClient:
+        env = {
+            "MOCK_MODE": mock_mode,
+            "MOCK_VARIANT": variant,
+            "CACHE_DIR": str(tmp_path / "cache"),
+            "EXAMPLES_DIR": str(tmp_path / "examples"),
+            "SESSIONS_DIR": str(tmp_path / "sessions"),
+            "MEDS_DB_PATH": str(MEDS_DB),
+            "CONSENSUS_MIN": "2",
+            "MAX_EXAMPLES": "3",
+            # مفيش تحقق ولا حد معدل في الاختبارات العادية؛ الاختبارات اللي
+            # بتقيس الحماية بتظبط القيم بتاعتها بنفسها.
+            "API_KEYS": "",
+            "REQUIRE_API_KEY_FOR_READ": "false",
+            "RATE_LIMIT_ENABLED": "false",
+            "CORRECTIONS_IN_PROMPT": "true",
+        }
+        env.update({key: str(value) for key, value in overrides.items()})
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
         monkeypatch.delenv("GEMINI_API_KEY", raising=False)
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
         monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)

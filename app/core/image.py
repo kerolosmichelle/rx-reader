@@ -17,6 +17,10 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 JPEG_QUALITY = 85
+# صورة ٤٠ ميجابكسل (٦٣٠٠×٦٣٠٠ تقريبًا) أكبر من أي روشتة بالكتير. الحد ده
+# بيوقف «قنبلة فك الضغط»: PNG صغير الحجم بأبعاد ضخمة بيتفك في الذاكرة قبل
+# التصغير، فطلب واحد كان يقدر يوقع السيرفر.
+MAX_INPUT_PIXELS = 40_000_000
 
 GATE_PATH = pathlib.Path(__file__).resolve().parent.parent / "data" / "quality_gate.json"
 
@@ -102,12 +106,28 @@ def prepare_image(raw: bytes, max_side: int = 1600, max_mb: int = 10) -> Prepare
                     "الصيغة مش مدعومة. JPEG أو PNG أو WebP بس (لو الصورة HEIC حوّلها الأول).",
                     {"format": original_format or "unknown"},
                 )
+            if probe.width * probe.height > MAX_INPUT_PIXELS:
+                raise ImageRejected(
+                    "image_dimensions_too_large",
+                    "أبعاد الصورة أكبر من الحد الآمن. صغّرها أو صوّرها بدقة أقل.",
+                    {
+                        "width": probe.width,
+                        "height": probe.height,
+                        "max_pixels": MAX_INPUT_PIXELS,
+                    },
+                )
             image = ImageOps.exif_transpose(probe)
             image = image.convert("RGB")
     except UnidentifiedImageError as exc:
         raise ImageRejected("not_an_image", "الملف مش صورة") from exc
     except ImageRejected:
         raise
+    except Image.DecompressionBombError as exc:
+        raise ImageRejected(
+            "image_dimensions_too_large",
+            "أبعاد الصورة أكبر من الحد الآمن. صغّرها أو صوّرها بدقة أقل.",
+            {"max_pixels": MAX_INPUT_PIXELS},
+        ) from exc
     except OSError as exc:
         raise ImageRejected("unreadable_image", f"مش قادرين نقرا الصورة: {exc}") from exc
 

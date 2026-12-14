@@ -149,6 +149,8 @@ async def read_prescription(
     doctor_style: str = Form(""),
 ):
     settings = request.app.state.settings
+    if settings.require_api_key_for_read:
+        request.app.state.api_keys.check(request)
     providers = request.app.state.providers
     db: MedicineDB | None = request.app.state.db
     store = request.app.state.store
@@ -197,9 +199,9 @@ async def read_prescription(
         "layout": "unknown",
         "doctor_style": doctor_style or None,
     }
-    examples = select_examples(
-        store.records(), features, settings.max_examples, use_features=False
-    )
+    # لو CORRECTIONS_IN_PROMPT=false: التصحيحات بتتحفظ بس مش بتوجّه الـ prompt
+    records = store.records() if settings.corrections_in_prompt else []
+    examples = select_examples(records, features, settings.max_examples, use_features=False)
     prompt, example_images = build_prompt(base_prompt, examples, store)
 
     tasks = [

@@ -33,7 +33,11 @@ jobs:
       - name: Ruff (أخطاء بنيوية وأسماء غير معرّفة)
         run: ruff check . --select E9,F63,F7,F82,F821
       - name: JavaScript syntax
-        run: node --check web/app.js
+        run: |
+          node --check web/app.js
+          node --check web/http-errors.js
+      - name: JavaScript unit tests (error messages)
+        run: node --test "tests_js/**/*.test.mjs"
       - name: Shell scripts syntax
         run: bash -n run.sh
       - name: Run scripts compile

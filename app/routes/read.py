@@ -16,7 +16,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from app.config import read_prompt
 from app.contract import ContractError, parse_reading
 from app.core.cache import Cache
-from app.core.consensus import ProviderAnswer, UnclearItem, compare, confidence_for
+from app.core.consensus import NoReadings, ProviderAnswer, UnclearItem, compare, confidence_for
 from app.core.examples import IMAGE_CONSENTS, build_prompt, now_iso, select_examples
 from app.core.image import ImageRejected, prepare_image, quality_gate, quality_report
 from app.core.rerank import build_prompt as build_rerank_prompt
@@ -243,7 +243,9 @@ async def read_prescription(
 
     try:
         consensus = compare(answers, settings.consensus_min, settings.prompt_version)
-    except Exception:
+    except NoReadings:
+        # الحالة الوحيدة اللي معناها «كل المزودين وقعوا». أي استثناء تاني
+        # من compare هو عيب في الكود، ولازم يبان 500 مش 502 مزوّدين.
         raise HTTPException(
             status_code=502,
             detail={

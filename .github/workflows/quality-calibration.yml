@@ -1,0 +1,42 @@
+name: Quality calibration
+
+# المعايرة لازم تفضل حيّة: الصور الحقيقية مفتوحة الترخيص بتتنزّل من مصدرها،
+# والحدود بتتحقق مقابل نفس الطبقات. لو رقم اتغيّر من غير ما حد ياخد باله،
+# الجوب ده بيبقى أحمر.
+on:
+  # من غير push: الجوب بينزّل صور من Wikimedia، وأي تعطّل عندهم بيطلّع أحمر
+  # كاذب على PR سليم. التحقق ما بيقلش: كل PR على main، وأسبوعيًا، ويدويًا.
+  pull_request:
+    branches: [main]
+  schedule:
+    # كل يوم اثنين ٤ صباحًا UTC — الرقم بيتحرس من غير ما حد يفتكره
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calibration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calibrate:
+    name: Gate calibration check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Download the licensed real photos
+        # السكربت بيعيد المحاولة على 429 من Wikimedia. فشل التنزيل = فشل الجوب،
+        # عشان الطبقة الحقيقية ما تختفيش من المعايرة في صمت.
+        run: python eval/quality/fetch_real.py
+      - name: Verify the calibrated thresholds against the labeled set
+        run: python eval/quality/calibrate.py --check

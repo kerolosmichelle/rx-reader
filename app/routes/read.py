@@ -178,15 +178,22 @@ async def read_prescription(
         )
 
     if not providers:
+        from app.providers import local_ocr_requested  # noqa: PLC0415 - قراءة متأخرة
+
+        message = (
+            "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
+            "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
+        )
+        if local_ocr_requested():
+            # المستخدم طلب قراءة محلية صريح: بنقول السبب الحقيقي بدل ما ندوّر
+            # على مفتاح، وبنرفض نرجّع قراءة وهمية في صمت.
+            message = (
+                "OCR_LOCAL=on بس tesseract مش متثبت على الجهاز. "
+                "ثبّت tesseract أو شيل OCR_LOCAL من .env."
+            )
         raise HTTPException(
             status_code=503,
-            detail={
-                "code": "no_providers",
-                "message": (
-                    "مفيش provider جاهز. ضيف مفتاح واحد على الأقل في .env "
-                    "أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح."
-                ),
-            },
+            detail={"code": "no_providers", "message": message},
         )
 
     base_prompt = read_prompt(settings.prompt_version)
@@ -451,6 +458,20 @@ async def read_prescription(
         if answer.error_kind == "parse" and answer.raw
     }
 
+    # حالة التشغيل الناقص: محرك وقع أو ما ردّش. البند ده للمستهلك (الواجهة)
+    # عشان يقول للمستخدم إن القراءة دي بمحرك أقل، من غير ما نلمس الثقة نفسها
+    # (الثقة بتتحسب من عدد اللي ردّ فعلًا في confidence_for).
+    failed = [answer.provider for answer in answers if not answer.ok]
+    total_engines = len(answers)
+    degraded = bool(failed)
+    degraded_reason = None
+    if degraded:
+        engines = "، ".join(failed)
+        degraded_reason = (
+            f"شغال {consensus.providers_ok} من {total_engines} محرك: "
+            f"{engines} مش شغال في القراءة دي"
+        )
+
     return {
         "image_id": image_id,
         "prompt_version": settings.prompt_version,
@@ -460,9 +481,13 @@ async def read_prescription(
         "notes": consensus.notes,
         "feedback": feedback,
         "providers": [answer_dict(answer) for answer in answers],
+        "degraded": degraded,
+        "degraded_reason": degraded_reason,
         "stats": {
             "providers_ok": consensus.providers_ok,
             "providers_failed": consensus.providers_failed,
+            "engines_total": total_engines,
+            "engines_failed": failed,
             "rerank": rerank_stats,
         },
         "quality": quality.as_dict(),

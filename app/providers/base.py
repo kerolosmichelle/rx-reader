@@ -23,6 +23,13 @@ BACKOFF_SECONDS = (2.0, 8.0)
 CIRCUIT_FAILURES = 3
 CIRCUIT_COOLDOWN_S = 15 * 60
 
+# هيدرات بتقول إن الحد خلص خلاص: إعادة المحاولة عليها مكسبها صفر
+_QUOTA_REMAINING_HEADERS = (
+    "x-ratelimit-remaining-requests",
+    "x-ratelimit-remaining-tokens",
+    "x-ratelimit-remaining",
+)
+
 
 class ErrorKind:
     QUOTA = "quota"
@@ -113,6 +120,8 @@ class Provider(abc.ABC):
 
     def __init__(self, timeout_s: int = 60):
         self.timeout_s = timeout_s
+        # آخر هيدرات رد من الخدمة (بيتقرا منها إن الحد خلص)
+        self.last_headers: dict[str, str] = {}
         self.circuit = CircuitBreaker()
         self.last_success: str | None = None
         self.last_failure: str | None = None
@@ -192,6 +201,9 @@ class Provider(abc.ABC):
             kind = result.error_kind or ErrorKind.UNKNOWN
             if not should_retry(kind) or attempt == MAX_RETRIES:
                 break
+            if kind == ErrorKind.QUOTA and self.quota_exhausted():
+                # الحد اليومي خلص: الانتظار ٢+٨ ثواني وإعادة المحاولة مكسبهم صفر
+                break
             wait = BACKOFF_SECONDS[min(attempt, len(BACKOFF_SECONDS) - 1)]
             wait += random.uniform(0, 0.5)
             await asyncio.sleep(wait)
@@ -209,6 +221,14 @@ class Provider(abc.ABC):
     ) -> ProviderResult:
         """استدعاء واحد للخدمة، من غير retries."""
 
+    def quota_exhausted(self) -> bool:
+        """الخدمة بتقول إن الرصيد صفر؟ (من هيدرات آخر رد)"""
+        for name in _QUOTA_REMAINING_HEADERS:
+            value = (self.last_headers or {}).get(name)
+            if value is not None and str(value).strip() == "0":
+                return True
+        return False
+
     # --- أدوات مشتركة ---
     async def _post(
         self,
@@ -223,6 +243,9 @@ class Provider(abc.ABC):
             return None, None, "timeout", ErrorKind.NETWORK
         except httpx.HTTPError as exc:
             return None, None, f"network error: {exc.__class__.__name__}", ErrorKind.NETWORK
+        self.last_headers = {
+            key.lower(): value for key, value in response.headers.items()
+        }
         if response.status_code >= 400:
             kind = classify_status(response.status_code)
             snippet = response.text[:300].replace("\n", " ")

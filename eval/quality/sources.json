@@ -1,0 +1,96 @@
+{
+  "_readme": "صور حقيقية مفتوحة الترخيص لمعايرة بوابة الوضوء. الصور نفسها مش في الريبو (eval/quality/images ممنوعة في .gitignore) — السكربت eval/quality/fetch_real.py بينزّلها من Wikimedia Commons بنفس العنوان والترخيص المكتوب هنا. ممنوع أي صورة روشتة مريض حقيقي.",
+  "policy": {
+    "allowed_licenses": [
+      "Public domain",
+      "CC0",
+      "CC BY 4.0",
+      "CC BY-SA 3.0",
+      "CC BY-SA 4.0"
+    ],
+    "max_width": 1280,
+    "source": "Wikimedia Commons"
+  },
+  "images": [
+    {
+      "slug": "bam_ordonnance",
+      "title": "File:Bam ordonnance médicale manuscrite.jpg",
+      "license": "CC BY-SA 4.0",
+      "creator": "BamLifa",
+      "page": "https://commons.wikimedia.org/wiki/File:Bam_ordonnance_m%C3%A9dicale_manuscrite.jpg",
+      "note": "صورة موبايل حقيقية لروشتة مكتوبة بإيد على ورق، خلفية غامقة"
+    },
+    {
+      "slug": "wellcome_c16_prescription_book",
+      "title": "File:C16 Chinese prescription book Wellcome L0039617.jpg",
+      "license": "CC BY 4.0",
+      "creator": "Wellcome Collection",
+      "page": "https://commons.wikimedia.org/wiki/File:C16_Chinese_prescription_book_Wellcome_L0039617.jpg",
+      "note": "صفحة من كتاب روشتات، نص كتير وقريب من بعضه"
+    },
+    {
+      "slug": "narcissa_garrett_letter",
+      "title": "File:Handwritten copy of the reminiscences of Mrs. Narcissa Garrett, ca. 1880s.jpg",
+      "license": "Public domain",
+      "creator": "Garrett, Narcissa",
+      "page": "https://commons.wikimedia.org/wiki/File:Handwritten_copy_of_the_reminiscences_of_Mrs._Narcissa_Garrett,_ca._1880s.jpg",
+      "note": "ورق قديم بحبر باهت، خط طويل"
+    },
+    {
+      "slug": "wellcome_un_feto_1",
+      "title": "File:Un feto - a handwritten case study of an teratological case Wellcome L0074570.jpg",
+      "license": "CC BY 4.0",
+      "creator": "Wellcome Collection",
+      "page": "https://commons.wikimedia.org/wiki/File:Un_feto_-_a_handwritten_case_study_of_an_teratological_case_Wellcome_L0074570.jpg",
+      "note": "صفحة سطرين بخط باهت جدًا — الحالة الصعبة في الطرف"
+    },
+    {
+      "slug": "wellcome_un_feto_2",
+      "title": "File:Un feto - a handwritten case study of an teratological case Wellcome L0074571.jpg",
+      "license": "CC BY 4.0",
+      "creator": "Wellcome Collection",
+      "page": "https://commons.wikimedia.org/wiki/File:Un_feto_-_a_handwritten_case_study_of_an_teratological_case_Wellcome_L0074571.jpg",
+      "note": "نفس الصفحة بتصوير تاني"
+    },
+    {
+      "slug": "wellcome_un_feto_3",
+      "title": "File:Un feto - a handwritten case study of an teratological case Wellcome L0074572.jpg",
+      "license": "CC BY 4.0",
+      "creator": "Wellcome Collection",
+      "page": "https://commons.wikimedia.org/wiki/File:Un_feto_-_a_handwritten_case_study_of_an_teratological_case_Wellcome_L0074572.jpg",
+      "note": "نفس الصفحة بتصوير تالت"
+    },
+    {
+      "slug": "wellcome_un_feto_4",
+      "title": "File:Un feto - a handwritten case study of an teratological case Wellcome L0074573.jpg",
+      "license": "CC BY 4.0",
+      "creator": "Wellcome Collection",
+      "page": "https://commons.wikimedia.org/wiki/File:Un_feto_-_a_handwritten_case_study_of_an_teratological_case_Wellcome_L0074573.jpg",
+      "note": "نفس الصفحة بتصوير رابع"
+    },
+    {
+      "slug": "dr_holt_yellow_fever",
+      "title": "File:Dr Holts Prescription for Treatment of Yellow Fever 1843.jpg",
+      "license": "Public domain",
+      "creator": "D. Holt, M.D.",
+      "page": "https://commons.wikimedia.org/wiki/File:Dr_Holts_Prescription_for_Treatment_of_Yellow_Fever_1843.jpg",
+      "note": "ورقة مطبوعة عالية التباين — الطرف السهل"
+    },
+    {
+      "slug": "charles_may_receipt",
+      "title": "File:Charles May Receipt, 1828-9.jpg",
+      "license": "Public domain",
+      "creator": "Charles May",
+      "page": "https://commons.wikimedia.org/wiki/File:Charles_May_Receipt,_1828-9.jpg",
+      "note": "فاتورة/دفتر مكتوب بإيد، ورق مصفر"
+    },
+    {
+      "slug": "dispensario_form",
+      "title": "File:Dispensario.jpg",
+      "license": "CC BY-SA 3.0",
+      "creator": "Consorzio Provinciale Antitubercolare di Francavilla Fontana",
+      "page": "https://commons.wikimedia.org/wiki/File:Dispensario.jpg",
+      "note": "فورم مطبوع مصوّر بموبايل، فيه انعكاس قوي في الركن وفيه ميل"
+    }
+  ]
+}

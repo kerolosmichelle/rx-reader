@@ -524,19 +524,35 @@ async function runRead(allowLowQuality = false) {
 
   try {
     const response = await fetch("/api/v1/read", { method: "POST", body: form, signal: controller.signal });
-    const body = await readJson(response);
+    const text = await response.text();
+    const failure = describeFailure({
+      status: response.status,
+      ok: response.ok,
+      contentType: response.headers.get("content-type") || "",
+      text,
+      nameOf: engineName,
+    });
 
     if (!response.ok) {
       show("step-loading", false);
-      const detail = body && body.detail;
-      if (response.status === 422 && detail && detail.code === "low_quality") {
+      const parsed = safeParse(text);
+      const detail = parsed && parsed.detail;
+      if (failure && failure.kind === "quality" && detail) {
         showServerQuality(detail);
         return;
       }
-      showError(describeFailure(response.status, body));
+      showError(failure || { title: "الطلب ما نجحش", message: `السيرفر رجّع ${response.status}.` });
       return;
     }
 
+    // رد 200 بس مش قابل للعرض: رسالة بتقول إن الرد ناقص/مش مفهوم، مش «السيرفر واقع».
+    if (failure) {
+      show("step-loading", false);
+      showError(failure);
+      return;
+    }
+
+    const body = JSON.parse(text);
     state.result = body;
     (body.providers || []).forEach((provider) => markProviderRow(provider.name, provider.ok));
     render(body);
@@ -549,11 +565,7 @@ async function runRead(allowLowQuality = false) {
       setError("اتلغت القراءة. الصورة لسه موجودة، تقدر تجرّب تاني.");
       return;
     }
-    showError({
-      title: "مش قادرين نوصل للسيرفر",
-      message: "اتأكد إن السيرفر شغال (uvicorn app.main:app) وإن النت شغال، وجرّب تاني.",
-      detail: String(error && error.message ? error.message : error),
-    });
+    showError(describeFailure({ network: true, error: error && error.message ? error.message : String(error) }));
   } finally {
     stopTimer();
     state.controller = null;
@@ -591,70 +603,17 @@ function showServerQuality(detail) {
   show("step-quality", true);
 }
 
-function describeFailure(status, body) {
-  const detail = body && body.detail !== undefined ? body.detail : body;
-  const rawMessage = typeof detail === "string" ? detail : (detail && detail.message) || "";
-  const message = scrubVendors(rawMessage);
-
-  if (status === 422) {
-    if (detail && detail.code === "low_quality") {
-      return {
-        title: "الصورة مش واضحة",
-        message: "السيرفر رفض الصورة قبل ما يقراها. صوّر تاني في نور أحسن، أو كمّل على مسؤوليتك.",
-        items: (detail.warnings || []).map((warning) => warning.message || QUALITY_LABELS[warning.code] || warning.code),
-        detail: describeQualityMetrics(detail.metrics),
-      };
-    }
-    return {
-      title: "الصورة مرفوضة",
-      message: message || "الصيغة أو الحجم أو أبعاد الصورة مش مقبولين.",
-      detail: detail && detail.details ? scrubVendors(JSON.stringify(detail.details, null, 2)) : "",
-    };
-  }
-
-  if (status === 413) {
-    return { title: "الصورة كبيرة", message: "الصورة أكبر من الحد المسموح. صغّرها أو صوّر بجودة أقل." };
-  }
-
-  if (status === 502) {
-    const providers = (detail && detail.providers) || [];
-    return {
-      title: "مفيش قراءة وصلت",
-      message: message || "كل الـ providers فشلت في القراءة دي.",
-      items: providers.map((provider) => {
-        const kind = ERROR_KIND_LABELS[provider.error_kind] || ERROR_KIND_LABELS.unknown;
-        return `${engineName(provider.name)}: ${kind}${provider.error ? ` (${scrubVendors(provider.error)})` : ""}`;
-      }),
-      detail: providers.length ? scrubVendors(JSON.stringify(providers, null, 2)) : "",
-    };
-  }
-
-  if (status === 503) {
-    return {
-      title: "مفيش provider متظبط",
-      message: message || "ضيف مفتاح واحد على الأقل في .env، أو خلي MOCK_MODE=auto عشان تجرب من غير مفاتيح.",
-    };
-  }
-
-  if (status === 504) {
-    return {
-      title: "القراءة خدت وقت أطول من المسموح",
-      message: message || "جرّب تاني، ولو بتتكرر شوف TOTAL_TIMEOUT_S في .env.",
-    };
-  }
-
-  if (status >= 500) {
-    return {
-      title: "خطأ في السيرفر",
-      message: message || "السيرفر رجّع خطأ. اللوج عنده التفاصيل.",
-      detail: detail ? JSON.stringify(detail, null, 2) : "",
-    };
-  }
-
+// الترجمة نفسها في web/http-errors.js (بتتختبر بـ node --test tests_js/).
+// هنا بس بننضّف أسماء المزوّدين من نص الرسالة قبل العرض.
+function describeFailure(input) {
+  const failure = describeHttpFailure(input);
+  if (!failure) return null;
   return {
-    title: "الطلب ما نجحش",
-    message: message || `السيرفر رجّع ${status}.`,
-    detail: detail ? JSON.stringify(detail, null, 2) : "",
+    ...failure,
+    title: failure.title,
+    message: scrubVendors(failure.message || ""),
+    items: (failure.items || []).map((item) => scrubVendors(item)),
+    detail: failure.detail ? scrubVendors(failure.detail) : "",
   };
 }
 
